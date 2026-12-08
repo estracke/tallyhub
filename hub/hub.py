@@ -11,6 +11,7 @@ import ipaddress
 import json
 from pathlib import Path
 
+from firmware_tally import TallyUpdates
 from fontes import SOURCES, SimSource
 from rede import HUB_PORT, Tallies, adapters, log, open_socket
 
@@ -85,6 +86,7 @@ class Hub:
     def __init__(self, config_path):
         self.config_path = Path(config_path)
         self.tallies = Tallies(self.payload)
+        self.firmware = TallyUpdates(self)  # programa dos tallys que veio junto com o hub
         self.changed = asyncio.Event()
         self.seq = 0
         self.source = None
@@ -175,7 +177,8 @@ class Hub:
             "listening": self.listening,
             "autostart": self.config["autostart"] if self.startup else None,
             "update": self.update,
-            "tallies": self.tallies.listing(),
+            "tallies": self.firmware.listing(),
+            "firmware": {"version": self.firmware.version, "busy": self.firmware.busy},
         }
 
     # ---- página web ----
@@ -225,6 +228,11 @@ class Hub:
             if path == "/api/sim" and isinstance(self.source, SimSource):
                 camera = int(data["camera"]) if "camera" in data else None
                 self.source.command(data.get("action"), camera)
+                return answer("200 OK", {"ok": True})
+            if path == "/api/tallies/update":
+                if not data.get("all") and not isinstance(data.get("id"), str):
+                    raise ValueError("diga qual tally")
+                self.firmware.start(None if data.get("all") else data["id"])
                 return answer("200 OK", {"ok": True})
             if path == "/api/autostart" and self.startup:
                 self.set_autostart(bool(data["enabled"]))
@@ -306,6 +314,8 @@ async def serve(hub, host="0.0.0.0", udp_port=HUB_PORT, web_port=8080):
     finally:
         if watcher:
             watcher.cancel()
+        if hub.firmware.task:
+            hub.firmware.task.cancel()
         listener.close()
 
 def add_arguments(parser):

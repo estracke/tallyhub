@@ -1,7 +1,8 @@
 """Conversa com os tallys por UDP. Só a biblioteca padrão do Python.
 
 O tally se apresenta (por broadcast, até achar o hub) e o hub responde direto para ele:
-  tally -> hub:7411   {"v":1,"id":"aabbccddeeff","cam":1,"name":"Grua","rssi":-52}   1 vez por segundo
+  tally -> hub:7411   {"v":1,"id":"aabbccddeeff","cam":1,"name":"Grua","rssi":-52,   1 vez por segundo
+                       "board":"d1_mini","fw":"1.2.0","free":671744}
   hub -> tally:7412   {"v":1,"seq":42,"air":false,"src":"OBS","t":{"1":"pgm"}}        quando muda e a cada 0,5 s
 Sem sinal da mesa, o hub manda a mensagem sem o "t": o tally sabe que o hub existe, mas não acende cor.
 """
@@ -112,7 +113,10 @@ def parse_hello(data):
         if hello["v"] != 1:
             return None
         tally = {"id": hello["id"], "cam": int(hello["cam"]), "name": str(hello.get("name") or "")[:32],
-                 "rssi": int(hello.get("rssi") or 0)}
+                 "rssi": int(hello.get("rssi") or 0),
+                 # placa, versão e espaço para atualizar; tallys com programa antigo não mandam
+                 "board": str(hello.get("board") or "")[:32], "fw": str(hello.get("fw") or "")[:16],
+                 "free": int(hello.get("free") or 0)}
     except (ValueError, KeyError, TypeError, AttributeError):
         return None
     if not isinstance(tally["id"], str) or not 1 <= len(tally["id"]) <= 32 or not 1 <= tally["cam"] <= 9999:
@@ -157,6 +161,6 @@ class Tallies(asyncio.DatagramProtocol):
                 self.transport.sendto(data, tally["address"])
 
     def listing(self):
-        found = [{"id": t["id"], "ip": t["address"][0], "cam": t["cam"], "name": t["name"], "rssi": t["rssi"]}
-                 for t in self.online.values()]
+        keys = ("id", "cam", "name", "rssi", "board", "fw", "free")
+        found = [dict({key: t[key] for key in keys}, ip=t["address"][0]) for t in self.online.values()]
         return sorted(found, key=lambda t: (t["cam"], t["id"]))

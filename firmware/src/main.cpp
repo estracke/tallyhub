@@ -4,8 +4,10 @@
 #if defined(ESP8266)
 #include <ESP8266WebServer.h>
 #include <ESP8266WiFi.h>
+#include <Updater.h>
 using HttpServer = ESP8266WebServer;
 #else
+#include <Update.h>
 #include <WebServer.h>
 #include <WiFi.h>
 using HttpServer = WebServer;
@@ -16,6 +18,7 @@ using HttpServer = WebServer;
 #include "config.h"
 #include "pins.h"
 #include "tally_logic.h"
+#include "version.h"
 #include "web.h"
 
 namespace {
@@ -68,6 +71,9 @@ String scanList;  // redes vistas na última busca, já em HTML (botões)
 
 uint8_t testLed = 0;  // luz sendo identificada pela página (0 = nenhuma)
 uint32_t testLedUntilMs = 0;
+
+String updateError;       // motivo da recusa ou falha da atualização em andamento
+bool updateDone = false;  // imagem recebida inteira e conferida
 
 bool due(uint32_t now, uint32_t at) { return static_cast<int32_t>(now - at) >= 0; }
 
@@ -258,7 +264,10 @@ void sendHello() {
   doc["cam"] = cfg.camera;
   doc["name"] = cfg.name;
   doc["rssi"] = WiFi.RSSI();
-  char out[256];
+  doc["board"] = TALLY_BOARD;
+  doc["fw"] = TALLY_VERSION;
+  doc["free"] = ESP.getFreeSketchSpace();  // espaço para receber uma atualização
+  char out[384];
   size_t len = serializeJson(doc, out, sizeof out);
   IPAddress to = useFixedHub ? fixedHub : hubSeen ? hubAddr : broadcastAddress();
   if (!udp.beginPacket(to, HUB_PORT)) return;
@@ -387,6 +396,7 @@ void handleStatus() {
   doc["Câmera na mensagem"] = link == tally::Link::Running ? (hub.listed ? "sim" : "não") : "-";
   doc["Mensagens inválidas"] = badMessages;
   doc["Ligado há (s)"] = now / 1000;
+  doc["Versão"] = TALLY_VERSION " (" TALLY_BOARD ")";
   String out;
   serializeJson(out_doc, out);
   server.sendHeader("Cache-Control", "no-store");
@@ -417,6 +427,63 @@ void handleTestLed() {
     testLedUntilMs = millis() + 3000;
   }
   server.send(204, "text/plain", "");
+}
+
+// ---------- Atualização pelo hub ----------
+
+// Branco enquanto grava. A luz da frente fica apagada.
+void showUpdating() {
+  auto color = [](tally::Mode m) {
+    return m == tally::Mode::ProgramOnly || m == tally::Mode::OnAir ? tally::Color::Off : tally::Color::White;
+  };
+  writeLed(PIN_RED1, PIN_GREEN1, PIN_BLUE1, color(cfg.mode1));
+  writeLed(PIN_RED2, PIN_GREEN2, PIN_BLUE2, color(cfg.mode2));
+}
+
+// A imagem só é usada se chegar inteira e com o MD5 certo; senão o programa atual continua.
+void handleUpdateUpload() {
+  HTTPUpload& upload = server.upload();
+  if (upload.status == UPLOAD_FILE_START) {
+    updateError = "";
+    updateDone = false;
+    long size = server.arg("size").toInt();
+    String md5 = server.arg("md5");
+    // O cabeçalho próprio impede que uma página aberta no navegador do computador dispare a atualização.
+    if (server.header("X-Tally-Hub") != "1" || !hubSeen || server.client().remoteIP() != hubAddr) {
+      updateError = F("somente o hub pode atualizar");
+    } else if (haveState && hub.state == tally::State::Program) {
+      updateError = F("o tally está no ar");
+    } else if (size <= 0 || md5.length() != 32) {
+      updateError = F("pedido incompleto");
+    } else if (!Update.begin(size)) {
+      updateError = F("sem espaço para a atualização");
+    } else {
+      Update.setMD5(md5.c_str());
+      showUpdating();
+    }
+  } else if (upload.status == UPLOAD_FILE_WRITE) {
+    if (updateError.length() == 0 && Update.write(upload.buf, upload.currentSize) != upload.currentSize) {
+      updateError = F("falha ao gravar");
+      Update.end();
+    }
+  } else if (upload.status == UPLOAD_FILE_END) {
+    if (updateError.length() == 0) {
+      updateDone = Update.end();
+      if (!updateDone) updateError = F("arquivo incompleto ou corrompido");
+    }
+  } else if (upload.status == UPLOAD_FILE_ABORTED) {
+    Update.end();
+    updateError = F("envio interrompido");
+  }
+}
+
+void handleUpdateDone() {
+  if (!updateDone) {
+    server.send(409, "text/plain; charset=utf-8", updateError.length() ? updateError : String(F("nada recebido")));
+    return;
+  }
+  server.send(200, "text/plain", "ok");
+  restartAtMs = millis() + 1000;
 }
 
 // Rejeita em vez de cortar: um SSID ou senha truncados só apareceriam como "não conecta".
@@ -468,6 +535,13 @@ void setupWeb() {
   server.on("/status", HTTP_GET, handleStatus);
   server.on("/testled", HTTP_POST, handleTestLed);
   server.on("/save", HTTP_POST, handleSave);
+  server.on("/update", HTTP_POST, handleUpdateDone, handleUpdateUpload);
+#if defined(ESP8266)
+  server.collectHeaders("X-Tally-Hub");  // aqui a biblioteca recebe os nomes soltos
+#else
+  static const char* headers[] = {"X-Tally-Hub"};
+  server.collectHeaders(headers, 1);
+#endif
   server.begin();
 }
 

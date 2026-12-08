@@ -6,10 +6,12 @@ import io
 import json
 import struct
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
 import atualiza
+from firmware_tally import TallyUpdates
 from fontes import (ACK, ACK_REQUEST, HELLO, AtemSource, ObsSource, VmixSource, atem_packet, obs_auth,
                     parse_vmix_tally, ws_frame, ws_read)
 from hub import DEFAULTS, Hub, Listener, merge, validate
@@ -72,10 +74,11 @@ class TalliesTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_apresentacao_recebe_o_estado_na_hora(self):
         tally = await self.tally()
-        tally.hello("aabb", 3, name="Grua", rssi=-50)
+        tally.hello("aabb", 3, name="Grua", rssi=-50, board="d1_mini", fw="1.2.0", free=600000)
         await until(lambda: tally.received)
         self.assertEqual(self.tallies.listing(),
-                         [{"id": "aabb", "ip": "127.0.0.1", "cam": 3, "name": "Grua", "rssi": -50}])
+                         [{"id": "aabb", "ip": "127.0.0.1", "cam": 3, "name": "Grua", "rssi": -50,
+                           "board": "d1_mini", "fw": "1.2.0", "free": 600000}])
         tally.hello("aabb", 3)  # repetida: não responde de novo, espera o batimento
         await asyncio.sleep(0.05)
         self.assertEqual(len(tally.received), 1)
@@ -431,6 +434,124 @@ class AtemTest(unittest.IsolatedAsyncioTestCase):
         await until(lambda: source.reconnects > 0)
         self.assertIn("vaga", source.detail)
         self.assertGreaterEqual(source.retry_seconds, 10)
+
+
+# ---------------------------------------------------------------- atualização dos tallys
+
+IMAGE = bytes(range(256)) * 40
+
+
+class TallyUpdateTest(unittest.IsolatedAsyncioTestCase):
+    """A câmera 1 do simulador começa no programa e a 2 no preview; 3 e 4 estão livres."""
+
+    async def asyncSetUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        folder = Path(self.folder.name)
+        (folder / "d1.bin").write_bytes(IMAGE)
+        (folder / "firmware.json").write_text(json.dumps({"version": "1.2.0", "boards": {"d1_mini": "d1.bin"}}))
+        self.requests = []
+        self.answers = []  # uma por envio: (código, texto, volta com a versão nova?)
+        self.server = await asyncio.start_server(self.fake_tally, "127.0.0.1", 0)
+        self.hub = Hub(folder / "config.json")
+        self.hub.config["cameras"] = 4
+        self.hub.firmware = TallyUpdates(self.hub, folder, self.server.sockets[0].getsockname()[1])
+        self.hub.firmware.return_seconds = 0.4
+        self.hub.start_source()
+
+    async def asyncTearDown(self):
+        await stop(self.hub.task)
+        if self.hub.firmware.task:
+            await stop(self.hub.firmware.task)
+        self.server.close()
+        self.folder.cleanup()
+
+    async def fake_tally(self, reader, writer):
+        head = (await reader.readuntil(b"\r\n\r\n")).decode().split("\r\n")
+        headers = dict(line.lower().split(": ", 1) for line in head[1:] if line)
+        body = await reader.readexactly(int(headers["content-length"]))
+        self.requests.append((head[0], headers, body))
+        code, text, returns = self.answers.pop(0) if self.answers else (200, "ok", True)
+        if returns:
+            self.hub.tallies.online[self.hub.firmware.current["id"]]["fw"] = "1.2.0"
+        data = text.encode()
+        writer.write(f"HTTP/1.1 {code} X\r\nContent-Length: {len(data)}\r\n\r\n".encode() + data)
+        await writer.drain()
+        writer.close()
+
+    def add(self, ident, camera, **extra):
+        tally = {"id": ident, "cam": camera, "name": "", "rssi": -50, "board": "d1_mini", "fw": "1.1.0",
+                 "free": 600000}
+        self.hub.tallies.online[ident] = dict(dict(tally, **extra), address=("127.0.0.1", 7412), seen=time.monotonic())
+
+    async def update(self, data):
+        code, _, body = self.hub.respond("POST", "/api/tallies/update", {"content-type": "application/json"},
+                                         json.dumps(data).encode())
+        if code.startswith("200"):
+            await self.hub.firmware.task
+        return code, json.loads(body)
+
+    def shown(self, ident):
+        return next(t for t in self.hub.status()["tallies"] if t["id"] == ident)
+
+    async def test_envia_o_programa_conferido(self):
+        self.add("aa", 3)
+        self.assertEqual((self.shown("aa")["new"], self.shown("aa")["blocked"]), ("1.2.0", ""))
+        await self.update({"id": "aa"})
+        line, headers, body = self.requests[0]
+        self.assertEqual(line, f"POST /update?size={len(IMAGE)}&md5={hashlib.md5(IMAGE).hexdigest()} HTTP/1.1")
+        self.assertEqual(headers["x-tally-hub"], "1")
+        self.assertIn(b"\r\n\r\n" + IMAGE + b"\r\n------hubdetally--", body)
+        self.assertEqual((self.shown("aa")["progress"], self.shown("aa")["new"]), ("atualizado", ""))
+
+    async def test_para_tudo_se_um_nao_voltar(self):
+        self.add("aa", 3)
+        self.add("bb", 4)
+        self.answers = [(200, "ok", False)]
+        await self.update({"all": True})
+        self.assertEqual(len(self.requests), 1)
+        self.assertIn("não voltou", self.shown("aa")["progress"])
+        self.assertIn("parei no anterior", self.shown("bb")["progress"])
+        del self.hub.tallies.online["aa"]  # sumiu da rede: continua na lista para ser conferido
+        self.assertFalse(self.shown("aa")["online"])
+
+    async def test_recusa_do_tally_passa_ao_proximo(self):
+        self.add("aa", 3)
+        self.add("bb", 4)
+        self.answers = [(409, "o tally está no ar", False)]
+        await self.update({"all": True})
+        self.assertEqual(self.shown("aa")["progress"], "o tally recusou: o tally está no ar")
+        self.assertEqual(self.shown("bb")["progress"], "atualizado")
+
+    async def test_nao_envia_quando_nao_e_seguro(self):
+        self.add("pgm", 1)
+        self.add("pvw", 2)
+        self.add("fraco", 3, rssi=-80)
+        self.add("cheio", 4, free=100)
+        for ident, reason in (("pgm", "programa"), ("pvw", "preview"), ("fraco", "fraco"), ("cheio", "espaço")):
+            self.assertIn(reason, self.shown(ident)["blocked"])
+        await self.update({"all": True})
+        self.add("livre", 3)
+        self.hub.source.command("air", None)
+        self.assertEqual(self.shown("livre")["blocked"], "há transmissão no ar")
+        await self.update({"id": "livre"})
+        self.assertEqual(self.requests, [])
+
+    async def test_quem_nao_pode_ser_atualizado_por_aqui(self):
+        self.add("antigo", 3, fw="", board="", free=0)
+        self.add("outra", 4, board="esp99")
+        self.add("emdia", 4, fw="1.2.0")
+        self.assertIn("cabo", self.shown("antigo")["note"])
+        self.assertIn("placa", self.shown("outra")["note"])
+        self.assertEqual([t["new"] for t in self.hub.status()["tallies"]], ["", "", ""])
+        for data in ({"all": True}, {"id": "emdia"}, {}):
+            code, _ = await self.update(data)
+            self.assertTrue(code.startswith("400"))
+
+    async def test_hub_sem_o_programa_continua_funcionando(self):
+        self.hub.firmware = TallyUpdates(self.hub, Path(self.folder.name) / "nada")
+        self.add("aa", 3)
+        self.assertEqual(self.hub.status()["firmware"], {"version": "", "busy": False})
+        self.assertEqual((self.shown("aa")["new"], self.shown("aa")["note"]), ("", ""))
 
 
 if __name__ == "__main__":

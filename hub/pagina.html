@@ -29,6 +29,11 @@ button{font-size:15px;border:0;border-radius:10px;padding:11px 14px;background:#
 .row input,.row select{margin:0}
 .sim{display:grid;grid-template-columns:3.2em 1fr 1fr;gap:8px;margin-top:8px}
 .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.tally{border-top:1px solid #3a3f4d;padding:10px 0;color:#eef0f4}
+.tally button{margin-top:8px;width:100%;background:#2563eb}
+button:disabled{opacity:.45;cursor:default}
+.bad-text{color:#ffb74d}
+#updall{width:100%;margin-top:8px;background:#2563eb}
 a{color:#7fb0ff}
 [hidden]{display:none!important}
 </style>
@@ -97,6 +102,7 @@ a{color:#7fb0ff}
 <section>
   <h2>Tallys conectados</h2>
   <div id="tallies" class="h">nenhum</div>
+  <button type="button" id="updall" hidden>Atualizar todos os tallys</button>
   <span class="h">Os tallys acham o hub sozinhos. Se algum não achar, o IP deste computador é <b id="addr"></b>.</span>
 </section>
 
@@ -233,19 +239,56 @@ async function update() {
   const own = location.hostname;
   $('addr').textContent = last.listening ||
     (/^(localhost$|127\.)/.test(own) && last.adapters.length ? last.adapters[0].ip : own);
-  $('tallies').textContent = last.tallies.length ? '' : 'nenhum';
   // Atualizar é só na janela do hub: a página não tem login e qualquer um da rede a abre.
   $('newver').hidden = !last.update;
   $('newver').textContent = `Há uma versão nova (${last.update}). Atualize pela janela do hub no computador.`;
   $('pcbox').hidden = last.autostart === null;
   $('autostart').checked = last.autostart === true;
-  for (const t of last.tallies) {
-    const line = el('div', `Câmera ${t.cam} · ${t.name || t.id} · sinal ${t.rssi} dBm · `), a = el('a', 'abrir');
-    a.href = 'http://' + t.ip;
-    a.target = '_blank';
-    line.append(a);
-    $('tallies').append(line);
-  }
+  tallyList();
+}
+
+// As linhas são mantidas e só o conteúdo muda: refazer a cada segundo faria o toque no botão se perder.
+const tallyRows = new Map();
+
+function tallyRow(id) {
+  const box = el('div', '', 'tally'), text = el('span', ''), link = el('a', 'abrir'), msg = el('span', '', 'h'), button = el('button', '');
+  link.target = '_blank';
+  button.type = 'button';
+  box.append(text, link, msg, button);
+  const row = {box, text, link, msg, button};
+  button.onclick = () => {
+    if (confirm(`Atualizar o tally ${row.name}?\nEle reinicia e fica alguns segundos sem acender.`)) updateTallies({id});
+  };
+  tallyRows.set(id, row);
+  return row;
+}
+
+function tallyList() {
+  const list = last.tallies, busy = last.firmware.busy, box = $('tallies');
+  for (const [id, row] of tallyRows) if (!list.some(t => t.id === id)) { row.box.remove(); tallyRows.delete(id); }
+  if (!list.length) box.textContent = 'nenhum';
+  else if (box.firstChild && box.firstChild.nodeType === Node.TEXT_NODE) box.textContent = '';
+  list.forEach((t, i) => {
+    const row = tallyRows.get(t.id) || tallyRow(t.id);
+    row.name = t.name || t.id;
+    row.text.textContent = `Câmera ${t.cam} · ${row.name} · ` +
+      (t.online ? `sinal ${t.rssi} dBm` : 'desconectado') + (t.fw ? ` · versão ${t.fw}` : '') + ' · ';
+    row.link.href = 'http://' + t.ip;
+    const wait = t.new && t.blocked ? 'Agora não dá para atualizar: ' + t.blocked + '.' : '';
+    row.msg.textContent = t.progress || wait || t.note;
+    row.msg.className = 'h' + (t.failed ? ' bad-text' : '');
+    row.button.hidden = !t.new || busy;
+    row.button.disabled = !!t.blocked;
+    row.button.textContent = `Atualizar para ${t.new}`;
+    if (box.children[i] !== row.box) box.insertBefore(row.box, box.children[i] || null);
+  });
+  $('updall').hidden = busy || list.filter(t => t.new).length < 2;
+}
+
+async function updateTallies(data) {
+  const answer = await post('/api/tallies/update', data);
+  if (!answer.ok) alert((await answer.json()).error);
+  update();
 }
 
 document.querySelectorAll('input[name=source]').forEach(r => r.onchange = show);
@@ -253,6 +296,10 @@ $('cameras').oninput = () => last && rows();
 $('cut').onclick = () => post('/api/sim', {action: 'cut'}).then(update);
 $('air').onclick = () => post('/api/sim', {action: 'air'}).then(update);
 $('mute').onclick = () => post('/api/sim', {action: 'mute'}).then(update);
+$('updall').onclick = () => {
+  if (confirm('Atualizar os tallys, um de cada vez?\nOs que estiverem no programa ou no preview ficam para depois.'))
+    updateTallies({all: true});
+};
 $('autostart').onchange = () => post('/api/autostart', {enabled: $('autostart').checked}).then(update);
 
 $('form').onsubmit = async event => {

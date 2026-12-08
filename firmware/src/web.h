@@ -37,7 +37,7 @@ static const char PAGE_TAIL[] PROGMEM = R"HTML(
 <tr><td>Amarelo piscando</td><td>o hub parou de enviar</td></tr>
 <tr><td>Rosa piscando</td><td>não achou o hub</td></tr>
 <tr><td>Azul piscando</td><td>sem Wi-Fi</td></tr>
-<tr><td>Branco fixo</td><td>modo de configuração</td></tr>
+<tr><td>Branco fixo</td><td>configuração ou atualização</td></tr>
 </table></details>
 <details><summary>Diagnóstico</summary><table id="diag"></table></details>
 </main><script>

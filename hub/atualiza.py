@@ -11,7 +11,7 @@ import re
 import urllib.request
 from pathlib import Path
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 REPO = "estracke/tallyhub"  # repositório público só com o hub e o firmware
 ASSET = "HubDeTally-Instalar.exe"
 LATEST = f"https://github.com/{REPO}/releases/latest/download/versao.json"

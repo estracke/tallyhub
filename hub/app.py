@@ -27,6 +27,7 @@ MUTEX = "HubDeTallyMutex"  # um hub aberto por vez
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_NAME = "HubDeTally"
 DATA = Path(os.environ.get("APPDATA") or Path.home()) / "HubDeTally"
+CHECK_EVERY_MS = 6 * 60 * 60 * 1000  # o hub costuma ficar aberto por dias
 INSTALLED = getattr(sys, "frozen", False)
 
 
@@ -89,12 +90,14 @@ class Updater:
 
     def _check(self):
         try:
-            self.found = atualiza.check()
-        except (OSError, ValueError) as error:  # sem internet, por exemplo: tenta na próxima abertura
+            found = atualiza.check()
+        except (OSError, ValueError) as error:  # sem internet, por exemplo: tenta de novo mais tarde
             log(f"não consegui procurar atualização: {error}")
             return
-        if self.found and self.engine.hub:
-            self.engine.hub.update = self.found["version"]
+        if found:
+            self.found = found
+            if self.engine.hub:
+                self.engine.hub.update = found["version"]
 
     def download(self):
         self.busy, self.error = True, None
@@ -136,8 +139,13 @@ class Window:
         self.updater = Updater(engine)
         self.update_button = tk.Button(frame, font=("Segoe UI", 10, "bold"), fg="white", bg="#2563eb", pady=4,
                                        command=self.ask_update)
-        root.after(3000, self.updater.check)
+        root.after(3000, self.look_for_update)
         self.refresh()
+
+    def look_for_update(self):
+        """Só procura. Instalar é sempre pelo botão."""
+        self.updater.check()
+        self.root.after(CHECK_EVERY_MS, self.look_for_update)
 
     def ask_update(self):
         if messagebox.askyesno(TITLE, f"Baixar e instalar a versão {self.updater.found['version']}?\n\n"
@@ -176,6 +184,9 @@ class Window:
             lines = [f"Câmera {t['cam']}: {t['name'] or t['id']}" for t in found[:12]]
             if len(found) > 12:
                 lines.append(f"e mais {len(found) - 12}")
+            waiting = sum(1 for t in found if t["new"])
+            if waiting:
+                lines.append(f"Com atualização: {waiting} (use Abrir configuração)")
             network = status["listening"] or "todas as placas"
             self.tallies.config(text="\n".join([f"Rede dos tallys: {network}", f"Tallys conectados: {len(found)}"]
                                                 + lines))

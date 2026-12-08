@@ -1,5 +1,5 @@
 # Gera hub\instalador\HubDeTally-Instalar.exe.
-# Precisa de: pip install pyinstaller   e   winget install JRSoftware.InnoSetup
+# Precisa de: pip install pyinstaller platformio   e   winget install JRSoftware.InnoSetup
 $ErrorActionPreference = 'Stop'
 $python = "$env:LOCALAPPDATA\Programs\Python\Python312\python.exe"
 if (-not (Test-Path $python)) { $python = 'python' }
@@ -7,8 +7,10 @@ $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFile
           "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw 'Inno Setup 6 não encontrado.' }
 
+& "$PSScriptRoot\montar-firmware.ps1"
+
 & $python -m PyInstaller --noconfirm --clean --windowed --log-level WARN --name HubDeTally `
-    --add-data "$PSScriptRoot\pagina.html;." --paths "$PSScriptRoot" `
+    --add-data "$PSScriptRoot\pagina.html;." --add-data "$PSScriptRoot\firmware_bin;firmware_bin" --paths "$PSScriptRoot" `
     --distpath "$PSScriptRoot\dist" --workpath "$PSScriptRoot\build" --specpath "$PSScriptRoot\build" `
     "$PSScriptRoot\app.py"
 if ($LASTEXITCODE) { throw 'PyInstaller falhou.' }
