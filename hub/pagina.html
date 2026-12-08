@@ -84,6 +84,12 @@ a{color:#7fb0ff}
   <div id="rows"></div>
 </section>
 
+<section>
+  <h2>Rede dos tallys</h2>
+  <label>Por qual placa o hub responde<select id="network"></select></label>
+  <span class="h" id="nethelp">Só mude se este computador tiver mais de uma rede. Escolha a mesma rede do Wi-Fi dos tallys.</span>
+</section>
+
 <button class="save">Salvar</button>
 <span class="h" id="msg"></span>
 </form>
@@ -120,6 +126,12 @@ function fill(c) {
   $('obs_password').placeholder = c.obs.has_password ? 'senha salva' : 'sem senha salva';
   $('obs_clear').checked = false;
   $('cameras').value = c.cameras;
+  const select = $('network'), nets = last.adapters.map(a => [a.ip, `${a.name || 'Placa'} (${a.ip})`]);
+  if (c.network && !nets.some(n => n[0] === c.network)) nets.push([c.network, `${c.network} (fora do ar agora)`]);
+  select.textContent = '';
+  select.add(new Option('Todas as placas (automático)', ''));
+  nets.forEach(([ip, text]) => select.add(new Option(text, ip)));
+  select.value = c.network;
   show();
 }
 
@@ -218,8 +230,9 @@ async function update() {
   rows();
   sim();
   // Aberta no próprio PC (localhost), a página mostra o IP de rede, que é o que o tally precisa.
-  const own = location.hostname, lan = last.addresses.filter(a => !/^(127|169\.254|0)\./.test(a));
-  $('addr').textContent = /^(localhost$|127\.)/.test(own) && lan.length ? lan[0] : own;
+  const own = location.hostname;
+  $('addr').textContent = last.listening ||
+    (/^(localhost$|127\.)/.test(own) && last.adapters.length ? last.adapters[0].ip : own);
   $('tallies').textContent = last.tallies.length ? '' : 'nenhum';
   // Atualizar é só na janela do hub: a página não tem login e qualquer um da rede a abre.
   $('newver').hidden = !last.update;
@@ -245,7 +258,8 @@ $('autostart').onchange = () => post('/api/autostart', {enabled: $('autostart').
 $('form').onsubmit = async event => {
   event.preventDefault();
   const source = chosen();
-  const data = {source, cameras: $('cameras').value, atem: {ip: $('atem_ip').value}, vmix: {ip: $('vmix_ip').value},
+  const data = {source, cameras: $('cameras').value, network: $('network').value,
+    atem: {ip: $('atem_ip').value}, vmix: {ip: $('vmix_ip').value},
     obs: {ip: $('obs_ip').value, port: $('obs_port').value, password: $('obs_password').value, clear_password: $('obs_clear').checked}};
   // Sem a lista de cenas na tela, não envia o mapa do OBS (para não apagar o que já estava salvo).
   const fields = [...$('rows').querySelectorAll('[data-cam]')];

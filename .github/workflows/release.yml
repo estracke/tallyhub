@@ -17,6 +17,6 @@ jobs:
       - run: choco install innosetup --no-progress -y
       - run: python -B -m unittest discover -s hub -p test_hub.py
       - run: pwsh -File hub/montar-instalador.ps1
-      - run: gh release create $env:GITHUB_REF_NAME hub/instalador/HubDeTally-Instalar.exe --title $env:GITHUB_REF_NAME --generate-notes
+      - run: gh release create $env:GITHUB_REF_NAME hub/instalador/HubDeTally-Instalar.exe hub/instalador/versao.json --title $env:GITHUB_REF_NAME --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}

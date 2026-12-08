@@ -16,4 +16,8 @@ if ($LASTEXITCODE) { throw 'PyInstaller falhou.' }
 $version = (Select-String -Path "$PSScriptRoot\atualiza.py" -Pattern '^VERSION = "([\d.]+)"').Matches[0].Groups[1].Value
 & $iscc /Qp "/DAppVersion=$version" "$PSScriptRoot\instalador.iss"
 if ($LASTEXITCODE) { throw 'Inno Setup falhou.' }
-Get-Item "$PSScriptRoot\instalador\HubDeTally-Instalar.exe"
+$setup = "$PSScriptRoot\instalador\HubDeTally-Instalar.exe"
+# O hub instalado lê este arquivo para saber se há versão nova.
+@{ version = $version; sha256 = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower() } |
+    ConvertTo-Json -Compress | Set-Content "$PSScriptRoot\instalador\versao.json" -NoNewline
+Get-Item $setup

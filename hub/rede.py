@@ -21,6 +21,70 @@ def log(text):
     print(f"[{time.strftime('%H:%M:%S')}] {text}", flush=True)
 
 
+class _SockAddr(ctypes.Structure):
+    _fields_ = [("family", ctypes.c_ushort), ("port", ctypes.c_ushort), ("ip", ctypes.c_ubyte * 4)]
+
+
+class _Unicast(ctypes.Structure):  # começo de IP_ADAPTER_UNICAST_ADDRESS
+    pass
+
+
+_Unicast._fields_ = [("head", ctypes.c_ulonglong), ("next", ctypes.POINTER(_Unicast)),
+                     ("address", ctypes.POINTER(_SockAddr))]
+
+
+class _Adapter(ctypes.Structure):  # começo de IP_ADAPTER_ADDRESSES
+    pass
+
+
+_Adapter._fields_ = [("head", ctypes.c_ulonglong), ("next", ctypes.POINTER(_Adapter)), ("id", ctypes.c_char_p),
+                     ("unicast", ctypes.POINTER(_Unicast)), ("anycast", ctypes.c_void_p),
+                     ("multicast", ctypes.c_void_p), ("dns", ctypes.c_void_p), ("suffix", ctypes.c_wchar_p),
+                     ("description", ctypes.c_wchar_p), ("name", ctypes.c_wchar_p)]
+
+
+def _windows_adapters():
+    """[(ip, nome da placa)] como o Windows mostra: "Ethernet", "Wi-Fi", "Tailscale"..."""
+    function = ctypes.WinDLL("iphlpapi").GetAdaptersAddresses
+    size = ctypes.c_ulong(32 * 1024)
+    for _ in range(3):
+        buffer = ctypes.create_string_buffer(size.value)
+        result = function(socket.AF_INET, 0, None, buffer, ctypes.byref(size))
+        if result != 111:  # ERROR_BUFFER_OVERFLOW: 'size' já veio com o tamanho certo
+            break
+    if result:
+        raise OSError(f"GetAdaptersAddresses: erro {result}")
+    found = []
+    adapter = ctypes.cast(buffer, ctypes.POINTER(_Adapter))
+    while adapter:
+        unicast = adapter.contents.unicast
+        while unicast:
+            ip = ".".join(str(part) for part in unicast.contents.address.contents.ip)
+            found.append((ip, adapter.contents.name))
+            unicast = unicast.contents.next
+        adapter = adapter.contents.next
+    return found
+
+
+def adapters():
+    """IPs deste PC com o nome da placa. O da rede principal (a do roteador) vem primeiro."""
+    try:
+        found = _windows_adapters() if sys.platform == "win32" else []
+        if not found:
+            found = [(i[4][0], "") for i in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)]
+    except OSError:
+        found = []
+    # fora: o próprio PC (127) e placas sem rede (169.254)
+    names = {ip: name for ip, name in found if not ip.startswith(("127.", "169.254.", "0."))}
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.connect(("192.0.2.1", 9))  # UDP: só escolhe a rota, não envia nada
+            main = probe.getsockname()[0]
+    except OSError:
+        main = None
+    return [{"ip": ip, "name": names[ip]} for ip in sorted(names, key=lambda ip: (ip != main, ip))]
+
+
 def open_socket(host, port):
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:

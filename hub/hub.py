@@ -7,12 +7,12 @@ Usa apenas a biblioteca padrão do Python.
 """
 import argparse
 import asyncio
+import ipaddress
 import json
-import socket
 from pathlib import Path
 
 from fontes import SOURCES, SimSource
-from rede import HUB_PORT, Tallies, log, open_socket
+from rede import HUB_PORT, Tallies, adapters, log, open_socket
 
 PAGE = Path(__file__).with_name("pagina.html")
 MAX_CAMERAS = 20
@@ -21,6 +21,7 @@ BEAT_SECONDS = 0.5
 DEFAULTS = {
     "source": "sim",
     "autostart": True,  # abrir junto com o Windows (só vale no programa instalado)
+    "network": "",      # IP em que o hub atende os tallys; vazio = todas as placas
     "cameras": 8,
     "atem": {"ip": ""},
     "vmix": {"ip": "127.0.0.1"},
@@ -49,6 +50,9 @@ def validate(current, new):
     if not 1 <= cameras <= MAX_CAMERAS:
         raise ValueError(f"quantidade de câmeras deve ser de 1 a {MAX_CAMERAS}")
     config["cameras"] = cameras
+    if "network" in new:
+        network = str(new["network"]).strip()
+        config["network"] = str(ipaddress.IPv4Address(network)) if network else ""
 
     for name in ("atem", "vmix", "obs"):
         if "ip" in new.get(name, {}):
@@ -85,7 +89,9 @@ class Hub:
         self.seq = 0
         self.source = None
         self.task = None
-        self.addresses = lambda: []  # IPs deste PC, para mostrar na página
+        self.adapters = adapters      # placas de rede deste PC
+        self.listening = ""           # IP em que os tallys estão sendo atendidos; vazio = todas as placas
+        self.network_changed = asyncio.Event()
         self.startup = None  # registra a abertura junto com o Windows; só existe no programa instalado
         self.update = None   # número da versão nova, quando a janela encontra uma
         try:
@@ -165,7 +171,8 @@ class Hub:
                        "pgm": sorted(source.pgm), "pvw": sorted(source.pvw),
                        "muted": getattr(source, "muted", False), "scenes": source.scenes},
             "states": self.states() if source.ready else {},
-            "addresses": self.addresses(),
+            "adapters": self.adapters(),
+            "listening": self.listening,
             "autostart": self.config["autostart"] if self.startup else None,
             "update": self.update,
             "tallies": self.tallies.listing(),
@@ -213,6 +220,7 @@ class Hub:
                 self.config = validate(self.config, data)
                 self.save()
                 self.start_source()
+                self.network_changed.set()
                 return answer("200 OK", {"ok": True})
             if path == "/api/sim" and isinstance(self.source, SimSource):
                 camera = int(data["camera"]) if "camera" in data else None
@@ -226,35 +234,79 @@ class Hub:
         return answer("404 Not Found", {"error": "não encontrado"})
 
 
-def lan_addresses():
-    """IPs deste PC. O da rede principal (a do roteador) vem primeiro, antes de VPNs e placas virtuais."""
-    found = sorted({i[4][0] for i in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)})
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
-            probe.connect(("192.0.2.1", 9))  # UDP: só escolhe a rota, não envia nada
-            main = probe.getsockname()[0]
-    except OSError:
-        return found or ["127.0.0.1"]
-    return [main] + [address for address in found if address != main]
+class Listener:
+    """Atende os tallys na placa escolhida. Se o IP escolhido não existir agora, atende em todas."""
+
+    def __init__(self, hub, host, port):
+        self.hub, self.host, self.port = hub, host, port
+        self.transport = None
+        self.bound = None
+
+    def wanted(self):
+        chosen = self.hub.config["network"]
+        if chosen and self.host == "0.0.0.0" and chosen in [a["ip"] for a in self.hub.adapters()]:
+            return chosen
+        return self.host
+
+    async def open(self, address):
+        loop = asyncio.get_running_loop()
+        self.transport, _ = await loop.create_datagram_endpoint(lambda: self.hub.tallies,
+                                                                sock=open_socket(address, self.port))
+        self.bound = address
+        self.hub.listening = "" if address == "0.0.0.0" else address
+
+    async def update(self):
+        address = self.wanted()
+        if address == self.bound:
+            return
+        self.close()
+        await asyncio.sleep(0.2)  # o Windows libera a porta logo depois
+        self.hub.tallies.online.clear()  # quem estiver na rede escolhida se apresenta de novo
+        try:
+            await self.open(address)
+        except OSError as error:
+            log(f"não consegui usar a placa {address}: {error}")
+            await self.open(self.host)
+        log(f"atendendo os tallys em: {self.hub.listening or 'todas as placas'}")
+
+    async def run(self):
+        while True:
+            self.hub.network_changed.clear()
+            try:
+                await self.update()
+            except OSError as error:
+                log(f"rede dos tallys indisponível: {error}")
+                self.bound = None
+            try:
+                await asyncio.wait_for(self.hub.network_changed.wait(), 3)  # a placa pode aparecer depois
+            except asyncio.TimeoutError:
+                pass
+
+    def close(self):
+        if self.transport:
+            self.transport.close()
+            self.transport = None
 
 
 async def serve(hub, host="0.0.0.0", udp_port=HUB_PORT, web_port=8080):
     """Liga o hub e fica rodando. Levanta OSError se uma porta já estiver em uso."""
-    loop = asyncio.get_running_loop()
-    transport, _ = await loop.create_datagram_endpoint(lambda: hub.tallies, sock=open_socket(host, udp_port))
+    listener = Listener(hub, host, udp_port)
+    await listener.open(host)  # porta ocupada aparece aqui
+    watcher = None
     try:
         web_server = await asyncio.start_server(hub.handle_http, host, web_port)
-        hub.addresses = lan_addresses if host == "0.0.0.0" else lambda: [host]
-        addresses = hub.addresses()
-        log(f"página do hub: http://{addresses[0]}:{web_port}")
-        if addresses[1:]:
-            log(f"outras placas deste PC (VPN etc.): {', '.join(addresses[1:])}")
+        found = [a["ip"] for a in hub.adapters()] if host == "0.0.0.0" else [host]
+        log(f"página do hub: http://{(found or ['127.0.0.1'])[0]}:{web_port}")
+        if found[1:]:
+            log(f"outras placas deste PC: {', '.join(found[1:])}")
         hub.start_source()
+        watcher = asyncio.create_task(listener.run())
         async with web_server:
             await hub.publish_forever()
     finally:
-        transport.close()
-
+        if watcher:
+            watcher.cancel()
+        listener.close()
 
 def add_arguments(parser):
     parser.add_argument("--host", default="0.0.0.0")

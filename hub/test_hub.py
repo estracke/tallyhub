@@ -12,7 +12,7 @@ from pathlib import Path
 import atualiza
 from fontes import (ACK, ACK_REQUEST, HELLO, AtemSource, ObsSource, VmixSource, atem_packet, obs_auth,
                     parse_vmix_tally, ws_frame, ws_read)
-from hub import DEFAULTS, Hub, merge, validate
+from hub import DEFAULTS, Hub, Listener, merge, validate
 from rede import TALLY_TIMEOUT, Tallies, open_socket
 
 
@@ -151,6 +151,33 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
         self.post("/api/config", {"source": "sim"})
         self.assertFalse(self.hub.config["autostart"])  # salvar a fonte não religa
 
+    async def test_escolha_da_placa(self):
+        self.hub.adapters = lambda: [{"ip": "192.168.1.10", "name": "Ethernet"}, {"ip": "10.0.0.5", "name": "VPN"}]
+        listener = Listener(self.hub, "0.0.0.0", 0)
+        self.assertEqual(listener.wanted(), "0.0.0.0")
+        self.post("/api/config", {"source": "sim", "network": "10.0.0.5"})
+        self.assertEqual(listener.wanted(), "10.0.0.5")
+        self.post("/api/config", {"source": "sim", "network": "172.16.0.9"})  # placa que não existe agora
+        self.assertEqual((self.hub.config["network"], listener.wanted()), ("172.16.0.9", "0.0.0.0"))
+        code, _, _ = self.post("/api/config", {"source": "sim", "network": "nao-e-ip"})
+        self.assertTrue(code.startswith("400"))
+        self.post("/api/config", {"source": "sim", "network": ""})
+        self.assertEqual(self.hub.config["network"], "")
+
+    async def test_troca_de_placa_sem_reiniciar(self):
+        self.hub.adapters = lambda: [{"ip": "127.0.0.1", "name": "Teste"}]
+        listener = Listener(self.hub, "0.0.0.0", 0)
+        await listener.open("0.0.0.0")
+        try:
+            self.hub.config["network"] = "127.0.0.1"
+            await listener.update()
+            self.assertEqual((listener.bound, self.hub.listening), ("127.0.0.1", "127.0.0.1"))
+            self.hub.config["network"] = ""
+            await listener.update()
+            self.assertEqual((listener.bound, self.hub.listening), ("0.0.0.0", ""))
+        finally:
+            listener.close()
+
     async def test_recusa_formulario_de_outro_site(self):
         code, _, _ = self.post("/api/config", {"source": "obs"}, kind="text/plain")
         self.assertTrue(code.startswith("415"))
@@ -196,22 +223,19 @@ def fake_github(files):
 class UpdateTest(unittest.TestCase):
     INSTALLER = b"instalador de mentira"
 
-    def release(self, tag="v1.2.0", **changes):
-        asset = dict({"name": atualiza.ASSET, "browser_download_url": atualiza.DOWNLOADS + tag + "/" + atualiza.ASSET,
-                      "digest": "sha256:" + hashlib.sha256(self.INSTALLER).hexdigest()}, **changes)
-        return {atualiza.LATEST: json.dumps({"tag_name": tag, "assets": [asset]}).encode(),
-                asset["browser_download_url"]: self.INSTALLER}
+    def release(self, version="1.2.0", sha256=None):
+        manifest = {"version": version, "sha256": sha256 or hashlib.sha256(self.INSTALLER).hexdigest()}
+        return {atualiza.LATEST: json.dumps(manifest).encode(),
+                f"{atualiza.DOWNLOADS}v{version}/{atualiza.ASSET}": self.INSTALLER}
 
     def test_so_oferece_versao_mais_nova(self):
         self.assertEqual(atualiza.check("1.1.9", fake_github(self.release()))["version"], "1.2.0")
         for current in ("1.2.0", "1.10.0", "2.0.0"):
             self.assertIsNone(atualiza.check(current, fake_github(self.release())))
-        self.assertIsNone(atualiza.check("1.0.0", fake_github(self.release(tag="teste"))))
 
-    def test_recusa_arquivo_de_fora_ou_sem_conferencia(self):
-        for changes in ({"browser_download_url": "https://exemplo.com/x.exe"}, {"digest": None}, {"name": "outro.exe"}):
-            self.assertIsNone(atualiza.check("1.0.0", fake_github(self.release(**changes))))
-
+    def test_recusa_aviso_de_versao_estranho(self):
+        for broken in (self.release(version="teste"), self.release(version="1.2.0/../x"), self.release(sha256="abc")):
+            self.assertIsNone(atualiza.check("1.0.0", fake_github(broken)))
     def test_baixa_e_confere(self):
         github = fake_github(self.release())
         info = atualiza.check("1.0.0", github)

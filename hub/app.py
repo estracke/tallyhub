@@ -176,7 +176,9 @@ class Window:
             lines = [f"Câmera {t['cam']}: {t['name'] or t['id']}" for t in found[:12]]
             if len(found) > 12:
                 lines.append(f"e mais {len(found) - 12}")
-            self.tallies.config(text="\n".join([f"Tallys conectados: {len(found)}"] + lines))
+            network = status["listening"] or "todas as placas"
+            self.tallies.config(text="\n".join([f"Rede dos tallys: {network}", f"Tallys conectados: {len(found)}"]
+                                                + lines))
             if status["autostart"] is not None:
                 self.autostart.set(status["autostart"])
                 self.check.config(state="normal")
