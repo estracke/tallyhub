@@ -520,7 +520,7 @@ class TallyUpdateTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_envia_o_programa_conferido(self):
         self.add("aa", 3)
-        self.assertEqual((self.shown("aa")["new"], self.shown("aa")["blocked"]), ("1.2.0", ""))
+        self.assertEqual((self.shown("aa")["new"], self.shown("aa")["warning"]), ("1.2.0", ""))
         await self.update({"id": "aa"})
         line, headers, body = self.requests[0]
         self.assertEqual(line, f"POST /update?size={len(IMAGE)}&md5={hashlib.md5(IMAGE).hexdigest()} HTTP/1.1")
@@ -547,19 +547,48 @@ class TallyUpdateTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.shown("aa")["progress"], "o tally recusou: o tally está no ar")
         self.assertEqual(self.shown("bb")["progress"], "atualizado")
 
-    async def test_nao_envia_quando_nao_e_seguro(self):
+    async def test_em_uso_so_atualiza_com_confirmacao(self):
         self.add("pgm", 1)
         self.add("pvw", 2)
         self.add("fraco", 3, rssi=-80)
         self.add("cheio", 4, free=100)
-        for ident, reason in (("pgm", "programa"), ("pvw", "preview"), ("fraco", "fraco"), ("cheio", "espaço")):
-            self.assertIn(reason, self.shown(ident)["blocked"])
-        await self.update({"all": True})
+        for ident, text in (("pgm", "NO AR"), ("pvw", "preview"), ("fraco", "fraco")):
+            self.assertIn(text, self.shown(ident)["warning"])
+            self.assertEqual(self.shown(ident)["blocked"], "")
+        self.assertIn("espaço", self.shown("cheio")["blocked"])
+        await self.update({"all": True})  # sem confirmação, nada sai
+        self.assertEqual(self.requests, [])
+        self.assertIn("NO AR", self.shown("pgm")["progress"])
+        await self.update({"all": True, "confirmed": ["pvw", "cheio"]})  # só o confirmado que dá para enviar
+        self.assertEqual(len(self.requests), 1)
+        self.assertEqual(self.shown("pvw")["progress"], "atualizado")
+        self.assertIn("espaço", self.shown("cheio")["progress"])
+
+    async def test_no_programa_confirmado_o_tally_recebe_que_esta_livre(self):
+        sent = []
+
+        class Network:
+            def sendto(self, data, address):
+                sent.append(json.loads(data)["t"]["1"])
+
+        self.hub.tallies.transport = Network()
+        self.hub.firmware.free_seconds = 0.05
+        self.add("pgm", 1)
+        self.hub.tallies.publish()
+        await self.update({"id": "pgm", "confirmed": ["pgm"]})
+        self.assertEqual(self.shown("pgm")["progress"], "atualizado")
+        self.assertEqual(sent, ["pgm", "off", "off"])  # antes, e as duas vezes logo antes do envio
+        self.hub.tallies.publish()
+        self.assertEqual(sent[-1], "pgm")  # depois volta a cor de verdade
+
+    async def test_aviso_de_transmissao_no_ar(self):
         self.add("livre", 3)
         self.hub.source.command("air", None)
-        self.assertEqual(self.shown("livre")["blocked"], "há transmissão no ar")
+        self.assertEqual(self.shown("livre")["warning"], "há transmissão no ar")
         await self.update({"id": "livre"})
         self.assertEqual(self.requests, [])
+        code, _ = await self.update({"id": "livre", "confirmed": "livre"})
+        self.assertTrue(code.startswith("400"))
 
     async def test_quem_nao_pode_ser_atualizado_por_aqui(self):
         self.add("antigo", 3, fw="", board="", free=0)

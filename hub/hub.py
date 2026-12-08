@@ -88,6 +88,7 @@ class Hub:
         self.config_path = Path(config_path)
         self.tallies = Tallies(self.payload)
         self.firmware = TallyUpdates(self)  # programa dos tallys que veio junto com o hub
+        self.tallies.adjust = self.adjust
         self.changed = asyncio.Event()
         self.seq = 0
         self.source = None
@@ -148,6 +149,15 @@ class Hub:
             message["fw"] = self.firmware.version  # o tally mostra na página se está atrasado
         if self.source.ready:
             message.update(air=self.source.air, t=self.states())
+        return json.dumps(message, separators=(",", ":")).encode()
+
+    def adjust(self, tally, data):
+        """O tally que está sendo atualizado a pedido, mesmo no ar, recebe a própria câmera como livre."""
+        if tally["id"] != self.firmware.freed:
+            return data
+        message = json.loads(data)
+        if "t" in message:
+            message["t"][str(tally["cam"])] = "off"
         return json.dumps(message, separators=(",", ":")).encode()
 
     async def publish_forever(self):
@@ -236,7 +246,10 @@ class Hub:
             if path == "/api/tallies/update":
                 if not data.get("all") and not isinstance(data.get("id"), str):
                     raise ValueError("diga qual tally")
-                self.firmware.start(None if data.get("all") else data["id"])
+                confirmed = data.get("confirmed", [])
+                if not isinstance(confirmed, list) or not all(isinstance(i, str) for i in confirmed):
+                    raise ValueError("confirmação inválida")
+                self.firmware.start(None if data.get("all") else data["id"], confirmed)
                 return answer("200 OK", {"ok": True})
             if path == "/api/update/check" and self.updates:
                 self.updates.check()  # só procura; instalar é na janela do hub

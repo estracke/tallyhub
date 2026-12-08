@@ -272,7 +272,11 @@ function tallyRow(id) {
   box.append(text, link, msg, button);
   const row = {box, text, link, msg, button};
   button.onclick = () => {
-    if (confirm(`Atualizar o tally ${row.name}?\nEle reinicia e fica alguns segundos sem acender.`)) updateTallies({id});
+    const warning = row.warning;
+    const question = warning
+      ? `ATENÇÃO: ${warning}.\n\nO tally ${row.name} apaga e fica uns 20 segundos sem acender.\nAtualizar mesmo assim?`
+      : `Atualizar o tally ${row.name}?\nEle reinicia e fica alguns segundos sem acender.`;
+    if (confirm(question)) updateTallies({id, confirmed: warning ? [id] : []});
   };
   tallyRows.set(id, row);
   return row;
@@ -290,9 +294,10 @@ function tallyList() {
       (t.online ? `sinal ${t.rssi} dBm` : 'desconectado') + (t.fw ? ` · versão ${t.fw}` : '') +
       (!t.online || !t.fw || t.note || !last.firmware.version ? '' : t.new ? ' (há versão nova)' : ' (em dia)') + ' · ';
     row.link.href = 'http://' + t.ip;
-    const wait = t.new && t.blocked ? 'Agora não dá para atualizar: ' + t.blocked + '.' : '';
+    row.warning = t.warning;
+    const wait = t.blocked ? 'Não dá para atualizar: ' + t.blocked + '.' : t.warning ? 'Atenção: ' + t.warning + '.' : '';
     row.msg.textContent = t.progress || wait || t.note;
-    row.msg.className = 'h' + (t.failed ? ' bad-text' : '');
+    row.msg.className = 'h' + (t.failed || (!t.progress && wait) ? ' bad-text' : '');
     row.button.hidden = !t.new || busy;
     row.button.disabled = !!t.blocked;
     row.button.textContent = `Atualizar para ${t.new}`;
@@ -313,8 +318,11 @@ $('cut').onclick = () => post('/api/sim', {action: 'cut'}).then(update);
 $('air').onclick = () => post('/api/sim', {action: 'air'}).then(update);
 $('mute').onclick = () => post('/api/sim', {action: 'mute'}).then(update);
 $('updall').onclick = () => {
-  if (confirm('Atualizar os tallys, um de cada vez?\nOs que estiverem no programa ou no preview ficam para depois.'))
-    updateTallies({all: true});
+  const warned = last.tallies.filter(t => t.new && t.warning);
+  const list = warned.map(t => `• ${t.name || t.id}: ${t.warning}`).join('\n');
+  const question = 'Atualizar os tallys, um de cada vez?' +
+    (warned.length ? `\n\nATENÇÃO, eles vão apagar durante a atualização:\n${list}` : '');
+  if (confirm(question)) updateTallies({all: true, confirmed: warned.map(t => t.id)});
 };
 $('vercheck').onclick = () => post('/api/update/check', {}).then(update);
 $('autostart').onchange = () => post('/api/autostart', {enabled: $('autostart').checked}).then(update);

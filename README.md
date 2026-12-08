@@ -15,7 +15,7 @@ Minimizado, o hub fica ao lado do relógio (no Windows 11, às vezes dentro da s
 Quando sai uma versão nova, a janela do hub mostra o botão **Atualizar**. Nada é instalado sem você clicar.
 
 **Tallys:** o hub leva junto o programa deles. Na página de configuração, em **Tallys conectados**, aparece o botão
-**Atualizar**. O hub confere a placa, o espaço, o sinal do Wi-Fi e se a câmera está no programa ou no preview, atualiza
+**Atualizar**. O hub confere a placa e o espaço, pede confirmação se a câmera estiver em uso ou o Wi-Fi fraco, atualiza
 um de cada vez e para se algum não voltar. Um tally com programa antigo precisa ser gravado uma vez pelo cabo USB.
 
 O hub e os tallys conversam sem senha: use em uma rede sua.

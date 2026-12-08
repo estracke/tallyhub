@@ -127,6 +127,7 @@ def parse_hello(data):
 class Tallies(asyncio.DatagramProtocol):
     def __init__(self, message):
         self.message = message  # função que monta o pacote com o estado atual
+        self.adjust = None      # (tally, pacote) -> pacote, quando um tally precisa receber algo diferente
         self.online = {}        # id -> dados do tally
         self.transport = None
 
@@ -158,7 +159,7 @@ class Tallies(asyncio.DatagramProtocol):
         if self.transport and self.online:
             data = self.message()
             for tally in self.online.values():
-                self.transport.sendto(data, tally["address"])
+                self.transport.sendto(self.adjust(tally, data) if self.adjust else data, tally["address"])
 
     def listing(self):
         keys = ("id", "cam", "name", "rssi", "board", "fw", "free")

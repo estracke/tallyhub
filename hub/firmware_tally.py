@@ -1,7 +1,8 @@
 """Atualiza o programa dos tallys pela rede.
 
 O programa de cada placa vem junto com o hub (pasta firmware_bin, criada por montar-firmware.ps1).
-Antes de enviar, confere se há programa para aquela placa, o espaço livre, o sinal e se a câmera está em uso.
+Sem programa para a placa ou sem espaço, não envia. Câmera em uso, transmissão no ar ou sinal fraco são só
+avisos: a página pede confirmação e quem decide é a pessoa.
 Vai um tally por vez, e só passa ao próximo quando o anterior volta com a versão nova.
 """
 import asyncio
@@ -17,6 +18,7 @@ TALLY_WEB_PORT = 80
 MIN_RSSI = -75       # abaixo disso o envio tende a falhar no meio
 SEND_SECONDS = 90
 RETURN_SECONDS = 60  # tempo para o tally reiniciar e se apresentar de novo
+FREE_SECONDS = 1.2   # tempo para o tally no programa receber que está livre, antes do envio
 BOUNDARY = "----hubdetally"
 
 
@@ -58,6 +60,8 @@ class TallyUpdates:
         self.hub, self.port = hub, port
         self.version, self.images = load_images(folder)
         self.return_seconds = RETURN_SECONDS
+        self.free_seconds = FREE_SECONDS
+        self.freed = None    # id do tally que, a pedido, recebe a própria câmera como livre durante o envio
         self.task = None
         self.progress = {}   # id -> (texto, deu errado?)
         self.current = None  # tally em atualização: continua na lista enquanto reinicia (ou se não voltar)
@@ -71,17 +75,24 @@ class TallyUpdates:
         return bool(current and tally["board"] in self.images and current < parse_version(self.version))
 
     def blocked(self, tally):
-        """Por que não enviar agora. Vazio = pode."""
-        source = self.hub.source
-        if source.ready and self.hub.states().get(str(tally["cam"])) in ("pgm", "pvw"):
-            return "a câmera está no programa ou no preview"
-        if source.ready and source.air:
-            return "há transmissão no ar"
-        if tally["rssi"] and tally["rssi"] < MIN_RSSI:
-            return "o sinal de Wi-Fi está fraco"
+        """Por que não dá para enviar. Vazio = dá."""
         if tally["free"] < len(self.images[tally["board"]]):
             return "falta espaço na memória da placa"
         return ""
+
+    def warning(self, tally):
+        """O que a pessoa precisa saber antes de confirmar. Vazio = nada."""
+        source, found = self.hub.source, []
+        state = self.hub.states().get(str(tally["cam"])) if source.ready else None
+        if state == "pgm":
+            found.append("a câmera está no programa (NO AR)")
+        elif state == "pvw":
+            found.append("a câmera está no preview")
+        if source.ready and source.air:
+            found.append("há transmissão no ar")
+        if tally["rssi"] and tally["rssi"] < MIN_RSSI:
+            found.append("o sinal de Wi-Fi está fraco e o envio pode falhar")
+        return "; ".join(found)
 
     def note(self, tally):
         """Aviso para quem não tem como ser atualizado por aqui."""
@@ -102,11 +113,16 @@ class TallyUpdates:
             new = tally["online"] and self.available(tally)
             text, failed = self.progress.get(tally["id"], ("", False))
             tally.update(new=self.version if new else "", blocked=self.blocked(tally) if new else "",
-                         note=self.note(tally), progress=text, failed=failed)
+                         warning=self.warning(tally) if new else "", note=self.note(tally), progress=text,
+                         failed=failed)
         return sorted(found, key=lambda t: (t["cam"], t["id"]))
 
-    def start(self, ident=None):
-        """Atualiza o tally pedido, ou todos os que têm versão nova."""
+    def start(self, ident=None, confirmed=()):
+        """Atualiza o tally pedido, ou todos os que têm versão nova.
+
+        "confirmed" são os ids que a pessoa mandou atualizar mesmo com aviso. Quem ganhar um aviso depois fica
+        para depois.
+        """
         if self.busy:
             raise ValueError("já há uma atualização em andamento")
         queue = [t["id"] for t in self.hub.tallies.listing() if self.available(t) and ident in (None, t["id"])]
@@ -114,11 +130,11 @@ class TallyUpdates:
             raise ValueError("nenhum tally conectado para atualizar")
         self.progress = {i: ("na fila", False) for i in queue}
         self.current = None
-        self.task = asyncio.create_task(self.run(queue))
+        self.task = asyncio.create_task(self.run(queue, frozenset(confirmed)))
 
-    async def run(self, queue):
+    async def run(self, queue, confirmed):
         for position, ident in enumerate(queue):
-            if not await self.update_one(ident):
+            if not await self.update_one(ident, ident in confirmed):
                 for other in queue[position + 1:]:
                     self.progress[other] = ("não enviado: parei no anterior", True)
                 return
@@ -130,7 +146,23 @@ class TallyUpdates:
         self.progress[ident] = (text, failed)
         log(f"atualização do tally {ident}: {text}")
 
-    async def update_one(self, ident):
+    async def send(self, tally, confirmed):
+        """Envia o programa. Se o tally está no programa e a pessoa confirmou, antes avisa a ele que está livre,
+        porque o próprio tally recusa atualização no ar."""
+        on_air = confirmed and self.hub.source.ready and self.hub.states().get(str(tally["cam"])) == "pgm"
+        try:
+            if on_air:
+                self.freed = tally["id"]
+                for _ in range(2):  # duas vezes: um pacote pode se perder
+                    self.hub.tallies.publish()
+                    await asyncio.sleep(self.free_seconds / 2)
+            return await asyncio.wait_for(
+                send_image(tally["ip"], self.port, self.images[tally["board"]], self.hub.listening), SEND_SECONDS)
+        finally:
+            self.freed = None
+            self.hub.changed.set()  # volta a mandar as cores de verdade
+
+    async def update_one(self, ident, confirmed=False):
         """Devolve False quando algo deu errado e a fila deve parar."""
         tally = self.find(ident)
         if tally is None:
@@ -139,7 +171,8 @@ class TallyUpdates:
         if not self.available(tally):
             self.progress.pop(ident, None)
             return True
-        reason = self.blocked(tally)  # conferido na vez dele: o corte pode ter mudado
+        # conferido na vez dele: o corte pode ter mudado
+        reason = self.blocked(tally) or ("" if confirmed else self.warning(tally))
         if reason:
             self.say(ident, f"não enviado: {reason}", True)
             return True
@@ -147,8 +180,7 @@ class TallyUpdates:
         self.current = tally
         self.say(ident, "enviando…")
         try:
-            code, text = await asyncio.wait_for(
-                send_image(tally["ip"], self.port, self.images[tally["board"]], self.hub.listening), SEND_SECONDS)
+            code, text = await self.send(tally, confirmed)
         except (OSError, EOFError, ValueError, IndexError, asyncio.LimitOverrunError, asyncio.TimeoutError) as error:
             log(f"envio para {tally['ip']}: {error!r}")
             self.say(ident, "o envio falhou. Confira este tally", True)
