@@ -1,5 +1,5 @@
 # Compila o programa dos tallys e coloca em hub\firmware_bin, que vai junto com o hub.
-# Precisa de: pip install platformio
+# Precisa de: pip install platformio intelhex
 $ErrorActionPreference = 'Stop'
 $python = "$env:LOCALAPPDATA\Programs\Python\Python312\python.exe"
 if (-not (Test-Path $python)) { $python = 'python' }
