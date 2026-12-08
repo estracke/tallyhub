@@ -1,0 +1,22 @@
+# No repositório público: a cada marca vX.Y.Z, testa, monta o instalador e publica a versão.
+name: instalador
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  montar:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pyinstaller==6.22.3
+      - run: choco install innosetup --no-progress -y
+      - run: python -B -m unittest discover -s hub -p test_hub.py
+      - run: pwsh -File hub/montar-instalador.ps1
+      - run: gh release create $env:GITHUB_REF_NAME hub/instalador/HubDeTally-Instalar.exe --title $env:GITHUB_REF_NAME --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

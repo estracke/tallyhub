@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Hub de Tally</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#12141a;color:#eef0f4;font:16px/1.4 system-ui,sans-serif}
+main{max-width:32em;margin:auto;padding:12px}
+section,details{background:#1c1f28;border-radius:14px;padding:14px 16px;margin:12px 0}
+h2{font-size:1.1em;margin:0 0 6px}
+summary{font-weight:600;cursor:pointer}
+label{display:block;margin-top:12px;font-weight:600}
+input,select{width:100%;margin-top:4px;padding:11px;font-size:16px;border-radius:10px;border:1px solid #3a3f4d;background:#12141a;color:inherit}
+input[type=checkbox],input[type=radio]{width:auto;margin:0 6px 0 0}
+.h{display:block;color:#9aa1b2;font-size:.88em;margin:6px 0 0;font-weight:400}
+button{font-size:15px;border:0;border-radius:10px;padding:11px 14px;background:#2d3240;color:inherit;cursor:pointer}
+.save{width:100%;padding:15px;font-size:17px;font-weight:700;background:#2563eb;margin:4px 0}
+#card{border-radius:14px;padding:18px 12px;text-align:center;background:#3a3f4d}
+#card b{display:block;font-size:1.6em}
+#card.ok{background:#1b5e20}#card.bad{background:#8a6d00}
+.pick{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pick label{margin:0;background:#12141a;border:1px solid #3a3f4d;border-radius:10px;padding:12px}
+.row{display:grid;grid-template-columns:3.2em 1fr;gap:10px;align-items:center;margin-top:8px}
+.lamp{border-radius:10px;padding:10px 0;text-align:center;font-weight:700;background:#3a3f4d}
+.lamp.pgm,button.pgm{background:#c62828}.lamp.pvw,button.pvw{background:#2e7d32}
+.row input,.row select{margin:0}
+.sim{display:grid;grid-template-columns:3.2em 1fr 1fr;gap:8px;margin-top:8px}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+a{color:#7fb0ff}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<div id="card"><b id="title">...</b><span id="detail"></span></div>
+<section id="newver" hidden></section>
+
+<section id="simbox" hidden>
+  <h2>Mesa de teste</h2>
+  <span class="h">Sem equipamento: escolha aqui quem está no ar.</span>
+  <div id="simrows"></div>
+  <div class="actions">
+    <button id="cut">Cortar</button>
+    <button id="air">Transmissão: desligada</button>
+    <button id="mute">Parar de enviar</button>
+  </div>
+</section>
+
+<form id="form">
+<section>
+  <h2>De onde vem o tally</h2>
+  <div class="pick">
+    <label><input type="radio" name="source" value="atem">ATEM</label>
+    <label><input type="radio" name="source" value="vmix">vMix</label>
+    <label><input type="radio" name="source" value="obs">OBS</label>
+    <label><input type="radio" name="source" value="sim">Simulador</label>
+  </div>
+  <div data-for="atem">
+    <label>IP do ATEM<input id="atem_ip" inputmode="decimal" placeholder="192.168.1.240"></label>
+    <span class="h">O mesmo IP usado no ATEM Software Control. O hub ocupa só uma conexão da mesa.</span>
+  </div>
+  <div data-for="vmix">
+    <label>IP do computador do vMix<input id="vmix_ip"></label>
+    <span class="h">Se o vMix roda neste computador, use 127.0.0.1.</span>
+  </div>
+  <div data-for="obs">
+    <label>IP do computador do OBS<input id="obs_ip"></label>
+    <span class="h">Se o OBS roda neste computador, use 127.0.0.1.</span>
+    <label>Porta<input id="obs_port" inputmode="numeric"></label>
+    <label>Senha do WebSocket<input id="obs_password" type="password" autocomplete="new-password"></label>
+    <span class="h">No OBS: Ferramentas → Configurações do servidor WebSocket → ative e use "Mostrar informações de conexão". Com o Modo Estúdio ligado aparece também o preview (verde).</span>
+    <label><input type="checkbox" id="obs_clear">Apagar a senha salva</label>
+  </div>
+</section>
+
+<section>
+  <h2>Câmeras</h2>
+  <label>Quantas câmeras<input id="cameras" inputmode="numeric"></label>
+  <span class="h">De 1 a 20. Mude o número e toque em Salvar.</span>
+  <span class="h" id="maphelp"></span>
+  <div id="rows"></div>
+</section>
+
+<button class="save">Salvar</button>
+<span class="h" id="msg"></span>
+</form>
+
+<section>
+  <h2>Tallys conectados</h2>
+  <div id="tallies" class="h">nenhum</div>
+  <span class="h">Os tallys acham o hub sozinhos. Se algum não achar, o IP deste computador é <b id="addr"></b>.</span>
+</section>
+
+<section id="pcbox" hidden>
+  <h2>Este computador</h2>
+  <label><input type="checkbox" id="autostart">Abrir o hub quando o Windows ligar</label>
+  <span class="h">Desmarcado, o hub só abre quando você abrir o atalho.</span>
+</section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const NAMES = {atem: 'ATEM', vmix: 'vMix', obs: 'OBS', sim: 'Simulador'};
+let last = null, filled = false, rowsKey = '', simKey = '';
+
+const chosen = () => document.querySelector('input[name=source]:checked').value;
+const post = (url, data) => fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)});
+const el = (tag, text, cls) => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; };
+
+function fill(c) {
+  document.querySelector(`input[name=source][value=${c.source}]`).checked = true;
+  $('atem_ip').value = c.atem.ip;
+  $('vmix_ip').value = c.vmix.ip;
+  $('obs_ip').value = c.obs.ip;
+  $('obs_port').value = c.obs.port;
+  $('obs_password').value = '';
+  $('obs_password').placeholder = c.obs.has_password ? 'senha salva' : 'sem senha salva';
+  $('obs_clear').checked = false;
+  $('cameras').value = c.cameras;
+  show();
+}
+
+function show() {
+  document.querySelectorAll('[data-for]').forEach(d => d.hidden = d.dataset.for !== chosen());
+  rowsKey = '';
+  if (last) rows();
+}
+
+// Linhas "câmera -> entrada". Só são refeitas quando mudam fonte, quantidade ou cenas, para não apagar o que se digita.
+function rows() {
+  const source = chosen(), count = Math.min(Math.max(parseInt($('cameras').value) || 1, 1), 20);
+  const scenes = last.source.name === 'OBS' ? last.source.scenes : [];
+  const key = JSON.stringify([source, count, scenes]);
+  $('maphelp').textContent = {
+    atem: 'Número da entrada do ATEM para cada câmera. Vazio = o mesmo número.',
+    vmix: 'Número do input do vMix para cada câmera. Vazio = o mesmo número.',
+    obs: scenes.length ? 'Cena do OBS para cada câmera. Automático = ordem da lista do OBS.' : 'Salve e conecte no OBS para escolher as cenas.',
+    sim: 'Cores atuais de cada câmera.'}[source];
+  if (key !== rowsKey) {
+    rowsKey = key;
+    const map = last.config.map[source] || {};
+    $('rows').textContent = '';
+    for (let i = 1; i <= count; i++) {
+      const row = el('div', '', 'row'), lamp = el('div', i, 'lamp');
+      lamp.id = 'lamp' + i;
+      row.append(lamp);
+      if (source === 'obs') {
+        const select = document.createElement('select');
+        select.add(new Option('Automático', ''));
+        const all = map[i] && !scenes.includes(map[i]) ? [...scenes, map[i]] : scenes;
+        all.forEach(s => select.add(new Option(s, s)));
+        select.value = map[i] || '';
+        select.dataset.cam = i;
+        row.append(select);
+      } else if (source !== 'sim') {
+        const input = document.createElement('input');
+        input.inputMode = 'numeric';
+        input.value = map[i] || '';
+        input.placeholder = 'entrada ' + i;
+        input.dataset.cam = i;
+        row.append(input);
+      }
+      $('rows').append(row);
+    }
+  }
+  const live = NAMES[source] === last.source.name;
+  for (let i = 1; i <= count; i++) $('lamp' + i).className = 'lamp ' + ((live && last.states[i]) || '');
+}
+
+function sim() {
+  const on = last.source.name === 'Simulador';
+  $('simbox').hidden = !on;
+  if (!on) { simKey = ''; return; }
+  const count = last.config.cameras, key = String(count);
+  if (key !== simKey) {
+    simKey = key;
+    $('simrows').textContent = '';
+    for (let i = 1; i <= count; i++) {
+      const row = el('div', '', 'sim');
+      row.append(el('div', i, 'lamp'));
+      for (const [action, text] of [['pgm', 'No ar'], ['pvw', 'Preview']]) {
+        const b = el('button', text);
+        b.type = 'button';
+        b.dataset.sim = action;
+        b.dataset.cam = i;
+        b.onclick = () => post('/api/sim', {action, camera: i}).then(update);
+        row.append(b);
+      }
+      $('simrows').append(row);
+    }
+  }
+  document.querySelectorAll('[data-sim]').forEach(b =>
+    b.className = last.states[b.dataset.cam] === b.dataset.sim ? b.dataset.sim : '');
+  $('air').textContent = 'Transmissão: ' + (last.source.air ? 'LIGADA' : 'desligada');
+  $('mute').textContent = last.source.muted ? 'Voltar a enviar' : 'Parar de enviar';
+}
+
+async function update() {
+  try {
+    last = await (await fetch('/api/status')).json();
+  } catch (e) {
+    $('card').className = 'bad';
+    $('title').textContent = 'Hub desligado';
+    $('detail').textContent = 'Sem resposta do computador do hub.';
+    return;
+  }
+  const s = last.source;
+  $('card').className = s.ready ? 'ok' : 'bad';
+  $('title').textContent = s.name + (s.ready ? ': funcionando' : ': sem sinal');
+  // Com equipamento real, diz o que está no ar mesmo que nenhuma câmera aponte para isso.
+  $('detail').textContent = s.ready && s.name !== 'Simulador'
+    ? `No ar: ${s.pgm.join(', ') || 'nada'} · Preview: ${s.pvw.join(', ') || 'nada'}`
+    : s.detail + (s.reconnects ? ` · tentativas: ${s.reconnects}` : '');
+  if (!filled) { filled = true; fill(last.config); }
+  rows();
+  sim();
+  // Aberta no próprio PC (localhost), a página mostra o IP de rede, que é o que o tally precisa.
+  const own = location.hostname, lan = last.addresses.filter(a => !/^(127|169\.254|0)\./.test(a));
+  $('addr').textContent = /^(localhost$|127\.)/.test(own) && lan.length ? lan[0] : own;
+  $('tallies').textContent = last.tallies.length ? '' : 'nenhum';
+  // Atualizar é só na janela do hub: a página não tem login e qualquer um da rede a abre.
+  $('newver').hidden = !last.update;
+  $('newver').textContent = `Há uma versão nova (${last.update}). Atualize pela janela do hub no computador.`;
+  $('pcbox').hidden = last.autostart === null;
+  $('autostart').checked = last.autostart === true;
+  for (const t of last.tallies) {
+    const line = el('div', `Câmera ${t.cam} · ${t.name || t.id} · sinal ${t.rssi} dBm · `), a = el('a', 'abrir');
+    a.href = 'http://' + t.ip;
+    a.target = '_blank';
+    line.append(a);
+    $('tallies').append(line);
+  }
+}
+
+document.querySelectorAll('input[name=source]').forEach(r => r.onchange = show);
+$('cameras').oninput = () => last && rows();
+$('cut').onclick = () => post('/api/sim', {action: 'cut'}).then(update);
+$('air').onclick = () => post('/api/sim', {action: 'air'}).then(update);
+$('mute').onclick = () => post('/api/sim', {action: 'mute'}).then(update);
+$('autostart').onchange = () => post('/api/autostart', {enabled: $('autostart').checked}).then(update);
+
+$('form').onsubmit = async event => {
+  event.preventDefault();
+  const source = chosen();
+  const data = {source, cameras: $('cameras').value, atem: {ip: $('atem_ip').value}, vmix: {ip: $('vmix_ip').value},
+    obs: {ip: $('obs_ip').value, port: $('obs_port').value, password: $('obs_password').value, clear_password: $('obs_clear').checked}};
+  // Sem a lista de cenas na tela, não envia o mapa do OBS (para não apagar o que já estava salvo).
+  const fields = [...$('rows').querySelectorAll('[data-cam]')];
+  if (source !== 'sim' && fields.length && (source !== 'obs' || (last.source.name === 'OBS' && last.source.scenes.length)))
+    data.map = {[source]: Object.fromEntries(fields.map(f => [f.dataset.cam, f.value]))};
+  const answer = await post('/api/config', data);
+  $('msg').textContent = answer.ok ? 'Salvo.' : 'Não salvou: ' + (await answer.json()).error;
+  if (answer.ok) { filled = false; await update(); }
+};
+
+update();
+setInterval(update, 1000);
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+# A configuração local pode ter a senha do OBS.
+config.json
+config.tmp
+__pycache__/
+
+# Gerados por montar-instalador.ps1
+build/
+dist/
+instalador/

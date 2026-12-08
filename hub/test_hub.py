@@ -1,0 +1,413 @@
+"""Testes do hub com equipamentos de mentira: python -m unittest discover -s hub"""
+import asyncio
+import base64
+import hashlib
+import io
+import json
+import struct
+import tempfile
+import unittest
+from pathlib import Path
+
+import atualiza
+from fontes import (ACK, ACK_REQUEST, HELLO, AtemSource, ObsSource, VmixSource, atem_packet, obs_auth,
+                    parse_vmix_tally, ws_frame, ws_read)
+from hub import DEFAULTS, Hub, merge, validate
+from rede import TALLY_TIMEOUT, Tallies, open_socket
+
+
+async def until(condition, seconds=4):
+    for _ in range(int(seconds / 0.02)):
+        if condition():
+            return
+        await asyncio.sleep(0.02)
+    raise AssertionError("a condição não aconteceu a tempo")
+
+
+async def stop(task):
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+
+
+# ---------------------------------------------------------------- tallys na rede
+
+class FakeTally(asyncio.DatagramProtocol):
+    def __init__(self):
+        self.received = []
+
+    def connection_made(self, transport):
+        self.transport = transport
+
+    def datagram_received(self, data, address):
+        self.received.append(json.loads(data))
+
+    def hello(self, ident, camera=1, **extra):
+        self.transport.sendto(json.dumps(dict({"v": 1, "id": ident, "cam": camera}, **extra)).encode())
+
+
+class TalliesTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.count = 0
+        self.tallies = Tallies(self.message)
+        sock = open_socket("127.0.0.1", 0)
+        self.port = sock.getsockname()[1]
+        loop = asyncio.get_running_loop()
+        self.transport, _ = await loop.create_datagram_endpoint(lambda: self.tallies, sock=sock)
+
+    async def asyncTearDown(self):
+        self.transport.close()
+
+    def message(self):
+        self.count += 1
+        return json.dumps({"v": 1, "seq": self.count}).encode()
+
+    async def tally(self):
+        loop = asyncio.get_running_loop()
+        transport, tally = await loop.create_datagram_endpoint(FakeTally, remote_addr=("127.0.0.1", self.port))
+        self.addCleanup(transport.close)
+        return tally
+
+    async def test_apresentacao_recebe_o_estado_na_hora(self):
+        tally = await self.tally()
+        tally.hello("aabb", 3, name="Grua", rssi=-50)
+        await until(lambda: tally.received)
+        self.assertEqual(self.tallies.listing(),
+                         [{"id": "aabb", "ip": "127.0.0.1", "cam": 3, "name": "Grua", "rssi": -50}])
+        tally.hello("aabb", 3)  # repetida: não responde de novo, espera o batimento
+        await asyncio.sleep(0.05)
+        self.assertEqual(len(tally.received), 1)
+        self.tallies.publish()
+        await until(lambda: len(tally.received) == 2)
+
+    async def test_ignora_o_que_nao_e_tally(self):
+        tally = await self.tally()
+        for junk in (b"lixo", b"[1]", b'{"v":2,"id":"a","cam":1}', b'{"v":1,"id":5,"cam":1}', b'{"v":1,"id":"a","cam":0}'):
+            tally.transport.sendto(junk)
+        await asyncio.sleep(0.1)
+        self.assertEqual((self.tallies.listing(), tally.received), ([], []))
+
+    async def test_tally_que_some_nao_deixa_o_hub_surdo(self):
+        gone = await self.tally()
+        gone.hello("some")
+        await until(lambda: gone.received)
+        gone.transport.close()
+        for _ in range(3):  # envia para a porta fechada, como a um tally desligado
+            self.tallies.publish()
+            await asyncio.sleep(0.05)
+        new = await self.tally()
+        new.hello("novo", 2)
+        await until(lambda: new.received)
+
+    async def test_expira_quem_parou_de_chamar(self):
+        tally = await self.tally()
+        tally.hello("aabb")
+        await until(lambda: self.tallies.listing())
+        self.tallies.online["aabb"]["seen"] -= TALLY_TIMEOUT + 1
+        self.tallies.publish()
+        self.assertEqual(self.tallies.listing(), [])
+
+
+# ---------------------------------------------------------------- hub
+
+class HubTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.hub = Hub(Path(self.folder.name) / "config.json")
+        self.hub.config["cameras"] = 4  # os testes não dependem do valor inicial
+        self.hub.start_source()
+
+    async def asyncTearDown(self):
+        await stop(self.hub.task)
+        self.folder.cleanup()
+
+    def post(self, path, data, kind="application/json"):
+        return self.hub.respond("POST", path, {"content-type": kind}, json.dumps(data).encode())
+
+    async def test_simulador_publica_o_protocolo(self):
+        message = json.loads(self.hub.payload())
+        self.assertEqual(message, {"v": 1, "seq": 1, "air": False, "src": "Simulador",
+                                   "t": {"1": "pgm", "2": "pvw", "3": "off", "4": "off"}})
+        self.post("/api/sim", {"action": "cut"})
+        self.assertEqual(self.hub.states()["2"], "pgm")
+        self.post("/api/sim", {"action": "mute"})
+        self.assertFalse(self.hub.source.ready)
+        silent = json.loads(self.hub.payload())  # o hub continua presente, mas sem cores
+        self.assertNotIn("t", silent)
+        self.assertEqual(silent["src"], "Simulador")
+
+    async def test_inicio_com_o_windows(self):
+        self.assertIsNone(self.hub.status()["autostart"])  # fora do programa instalado não aparece
+        code, _, _ = self.post("/api/autostart", {"enabled": False})
+        self.assertTrue(code.startswith("404"))
+        calls = []
+        self.hub.startup = calls.append
+        self.assertTrue(self.hub.status()["autostart"])  # vem ligado
+        self.post("/api/autostart", {"enabled": False})
+        self.assertEqual((calls, self.hub.status()["autostart"]), ([False], False))
+        self.assertFalse(Hub(self.hub.config_path).config["autostart"])
+        self.post("/api/config", {"source": "sim"})
+        self.assertFalse(self.hub.config["autostart"])  # salvar a fonte não religa
+
+    async def test_recusa_formulario_de_outro_site(self):
+        code, _, _ = self.post("/api/config", {"source": "obs"}, kind="text/plain")
+        self.assertTrue(code.startswith("415"))
+        self.assertEqual(self.hub.config["source"], "sim")
+
+    async def test_salva_sem_expor_a_senha(self):
+        code, _, _ = self.post("/api/config", {"source": "obs", "obs": {"ip": "127.0.0.1", "port": 1, "password": "segredo"}})
+        self.assertTrue(code.startswith("200"))
+        self.assertIn("segredo", self.hub.config_path.read_text(encoding="utf-8"))
+        self.assertNotIn("segredo", json.dumps(self.hub.status()))
+        self.assertTrue(self.hub.status()["config"]["obs"]["has_password"])
+
+    def test_senha_nao_vai_para_outro_endereco(self):
+        current = merge(DEFAULTS, {"obs": {"password": "segredo"}})
+        same = validate(current, {"source": "obs", "obs": {"ip": "127.0.0.1", "password": ""}})
+        self.assertEqual(same["obs"]["password"], "segredo")
+        moved = validate(current, {"source": "obs", "obs": {"ip": "10.0.0.9", "password": ""}})
+        self.assertEqual(moved["obs"]["password"], "")
+
+    def test_valida_os_campos(self):
+        for bad in ({"source": "x"}, {"source": "sim", "cameras": 0}, {"source": "obs", "obs": {"port": "abc"}}):
+            with self.assertRaises(ValueError):
+                validate(DEFAULTS, bad)
+        self.assertEqual(validate(DEFAULTS, {"source": "atem", "map": {"atem": {"1": "5", "2": ""}}})["map"]["atem"], {"1": 5})
+
+    async def test_mapa_de_cameras(self):
+        self.hub.config["map"]["atem"] = {"1": 5}
+        self.hub.config["source"] = "atem"
+        self.hub.source.pgm, self.hub.source.pvw = {5}, {2}
+        self.assertEqual(self.hub.states(), {"1": "pgm", "2": "pvw", "3": "off", "4": "off"})
+        self.hub.config["source"] = "obs"
+        self.hub.source.scenes = ["Abertura", "Mesa"]
+        self.hub.source.pgm, self.hub.source.pvw = {"Mesa"}, set()
+        self.assertEqual(self.hub.states(), {"1": "off", "2": "pgm", "3": "off", "4": "off"})
+
+
+# ---------------------------------------------------------------- atualização
+
+def fake_github(files):
+    return lambda url: io.BytesIO(files[url])
+
+
+class UpdateTest(unittest.TestCase):
+    INSTALLER = b"instalador de mentira"
+
+    def release(self, tag="v1.2.0", **changes):
+        asset = dict({"name": atualiza.ASSET, "browser_download_url": atualiza.DOWNLOADS + tag + "/" + atualiza.ASSET,
+                      "digest": "sha256:" + hashlib.sha256(self.INSTALLER).hexdigest()}, **changes)
+        return {atualiza.LATEST: json.dumps({"tag_name": tag, "assets": [asset]}).encode(),
+                asset["browser_download_url"]: self.INSTALLER}
+
+    def test_so_oferece_versao_mais_nova(self):
+        self.assertEqual(atualiza.check("1.1.9", fake_github(self.release()))["version"], "1.2.0")
+        for current in ("1.2.0", "1.10.0", "2.0.0"):
+            self.assertIsNone(atualiza.check(current, fake_github(self.release())))
+        self.assertIsNone(atualiza.check("1.0.0", fake_github(self.release(tag="teste"))))
+
+    def test_recusa_arquivo_de_fora_ou_sem_conferencia(self):
+        for changes in ({"browser_download_url": "https://exemplo.com/x.exe"}, {"digest": None}, {"name": "outro.exe"}):
+            self.assertIsNone(atualiza.check("1.0.0", fake_github(self.release(**changes))))
+
+    def test_baixa_e_confere(self):
+        github = fake_github(self.release())
+        info = atualiza.check("1.0.0", github)
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(atualiza.download(info, folder, github).read_bytes(), self.INSTALLER)
+            with self.assertRaises(OSError):
+                atualiza.download(dict(info, sha256="0" * 64), folder, github)
+            self.assertFalse((Path(folder) / atualiza.ASSET).exists())  # não deixa o arquivo errado
+
+
+# ---------------------------------------------------------------- vMix
+
+class VmixTest(unittest.IsolatedAsyncioTestCase):
+    def test_linha_de_tally(self):
+        self.assertEqual(parse_vmix_tally("TALLY OK 0120"), ({2}, {3}))
+        self.assertEqual(parse_vmix_tally("TALLY OK"), (set(), set()))
+
+    async def test_conecta_e_esquece_o_estado_ao_cair(self):
+        writers = []
+
+        async def fake(reader, writer):
+            writers.append(writer)
+            while line := await reader.readline():
+                if line.strip() == b"TALLY":
+                    writer.write(b"VERSION OK 27\r\nTALLY OK 120\r\n")
+                elif line.startswith(b"XMLTEXT"):
+                    writer.write(b"XMLTEXT OK True\r\n")
+
+        server = await asyncio.start_server(fake, "127.0.0.1", 0)
+        source = VmixSource({"ip": "127.0.0.1", "port": server.sockets[0].getsockname()[1]}, lambda: None)
+        task = asyncio.create_task(source.run())
+        try:
+            await until(lambda: source.ready and source.air)
+            self.assertEqual((source.pgm, source.pvw), ({1}, {2}))
+            writers[0].close()
+            await until(lambda: not source.ready)
+            self.assertEqual((source.pgm, source.pvw, source.air), (set(), set(), False))
+        finally:
+            await stop(task)
+            server.close()
+
+
+# ---------------------------------------------------------------- OBS
+
+class ObsTest(unittest.IsolatedAsyncioTestCase):
+    def test_autenticacao(self):
+        secret = base64.b64encode(hashlib.sha256(b"senhasal").digest())
+        expected = base64.b64encode(hashlib.sha256(secret + b"desafio").digest()).decode()
+        self.assertEqual(obs_auth("senha", "sal", "desafio"), expected)
+
+    async def fake_obs(self, password):
+        self.events = None
+
+        async def handle(reader, writer):
+            await reader.readuntil(b"\r\n\r\n")
+            writer.write(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n")
+
+            def send(op, data):
+                writer.write(ws_frame(1, json.dumps({"op": op, "d": data}).encode(), mask=False))
+
+            send(0, {"rpcVersion": 1, "authentication": {"challenge": "c", "salt": "s"}})
+            replies = {
+                "GetStudioModeEnabled": {"studioModeEnabled": True},
+                "GetSceneList": {"scenes": [{"sceneName": "Baixo", "sceneIndex": 0}, {"sceneName": "Topo", "sceneIndex": 1}]},
+                "GetCurrentProgramScene": {"sceneName": "Topo"},
+                "GetCurrentPreviewScene": {"sceneName": "Baixo"},
+                "GetStreamStatus": {"outputActive": False},
+            }
+            try:
+                while True:
+                    _, opcode, data = await ws_read(reader)
+                    if opcode != 1:
+                        continue
+                    message = json.loads(data)
+                    if message["op"] == 1:
+                        if message["d"].get("authentication") != obs_auth(password, "s", "c"):
+                            writer.write(ws_frame(8, struct.pack(">H", 4009), mask=False))
+                            return
+                        send(2, {"negotiatedRpcVersion": 1})
+                        self.events = send
+                    elif message["op"] == 6:
+                        kind = message["d"]["requestType"]
+                        send(7, {"requestType": kind, "requestStatus": {"result": True}, "responseData": replies[kind]})
+                        if kind == "GetCurrentProgramScene":
+                            replies[kind] = {"sceneName": replies[kind]["sceneName"]}
+            except (asyncio.IncompleteReadError, OSError):
+                pass
+
+        server = await asyncio.start_server(handle, "127.0.0.1", 0)
+        self.addCleanup(server.close)
+        return server.sockets[0].getsockname()[1]
+
+    async def test_cenas_com_modo_estudio(self):
+        port = await self.fake_obs("certa")
+        source = ObsSource({"ip": "127.0.0.1", "port": port, "password": "certa"}, lambda: None)
+        task = asyncio.create_task(source.run())
+        try:
+            await until(lambda: source.ready and source.pvw == {"Baixo"})
+            self.assertEqual(source.pgm, {"Topo"})
+            self.assertEqual(source.scenes, ["Topo", "Baixo"])
+            self.events(5, {"eventType": "StreamStateChanged", "eventData": {"outputActive": True}})
+            await until(lambda: source.air)
+            self.events(5, {"eventType": "StudioModeStateChanged", "eventData": {"studioModeEnabled": False}})
+            await until(lambda: source.pvw == set())
+        finally:
+            await stop(task)
+
+    async def test_senha_errada(self):
+        port = await self.fake_obs("certa")
+        source = ObsSource({"ip": "127.0.0.1", "port": port, "password": "errada"}, lambda: None)
+        task = asyncio.create_task(source.run())
+        try:
+            await until(lambda: source.reconnects > 0)
+            self.assertFalse(source.ready)
+            self.assertIn("senha", source.detail)
+        finally:
+            await stop(task)
+
+
+# ---------------------------------------------------------------- ATEM
+
+def command(name, data):
+    return struct.pack(">HH", 8 + len(data), 0) + name + data
+
+
+def atem_data(packet_id, *commands):
+    body = b"".join(commands)
+    out = atem_packet(ACK_REQUEST, 0x8001, 12 + len(body))
+    struct.pack_into(">H", out, 10, packet_id)
+    out[12:] = body
+    return bytes(out)
+
+
+class FakeAtem(asyncio.DatagramProtocol):
+    def __init__(self, full=False):
+        self.full, self.acks, self.hellos, self.client = full, [], 0, None
+
+    def connection_made(self, transport):
+        self.transport = transport
+
+    def datagram_received(self, data, address):
+        self.client = address
+        word, _, ack_id = struct.unpack_from(">HHH", data)
+        if word >> 11 & HELLO:
+            self.hellos += 1
+            reply = atem_packet(HELLO, 0x53AB, 20)
+            reply[12] = 3 if self.full else 2
+            self.transport.sendto(bytes(reply), address)
+        elif word >> 11 & ACK:
+            self.acks.append(ack_id)
+
+    def send(self, data):
+        self.transport.sendto(data, self.client)
+
+
+class AtemTest(unittest.IsolatedAsyncioTestCase):
+    async def start(self, full=False):
+        loop = asyncio.get_running_loop()
+        transport, fake = await loop.create_datagram_endpoint(lambda: FakeAtem(full), local_addr=("127.0.0.1", 0))
+        self.addCleanup(transport.close)
+        port = transport.get_extra_info("sockname")[1]
+        source = AtemSource({"ip": "127.0.0.1", "port": port}, lambda: None)
+        task = asyncio.create_task(source.run())
+        self.addAsyncCleanup(stop, task)
+        return fake, source
+
+    async def test_le_o_tally_e_confirma_em_ordem(self):
+        fake, source = await self.start()
+        await until(lambda: fake.acks == [0])
+        tally = command(b"TlIn", struct.pack(">H", 4) + bytes([1, 2, 0, 0]))
+        fake.send(atem_data(1, tally))
+        await until(lambda: source.ready)
+        self.assertEqual((source.pgm, source.pvw), ({1}, {2}))
+        # Pacote 3 antes do 2: não aplica e continua confirmando só até o 1.
+        fake.send(atem_data(3, command(b"TlIn", struct.pack(">H", 4) + bytes([0, 0, 1, 0]))))
+        await until(lambda: len(fake.acks) == 3)
+        self.assertEqual((fake.acks[-1], source.pgm), (1, {1}))
+        fake.send(atem_data(2, command(b"StRS", struct.pack(">H", 4))))
+        await until(lambda: source.air and len(fake.acks) == 4)  # a confirmação chega depois do estado
+        self.assertEqual(fake.acks[-1], 2)
+        self.assertEqual(fake.hellos, 1)  # uma sessão só
+
+    async def test_silencio_do_atem_para_de_valer(self):
+        fake, source = await self.start()
+        await until(lambda: fake.acks == [0])
+        fake.send(atem_data(1, command(b"TlIn", struct.pack(">H", 1) + bytes([1]))))
+        await until(lambda: source.ready)
+        source.last_packet -= source.STALE_SECONDS
+        self.assertFalse(source.ready)
+
+    async def test_atem_lotado(self):
+        _, source = await self.start(full=True)
+        await until(lambda: source.reconnects > 0)
+        self.assertIn("vaga", source.detail)
+        self.assertGreaterEqual(source.retry_seconds, 10)
+
+
+if __name__ == "__main__":
+    unittest.main()
