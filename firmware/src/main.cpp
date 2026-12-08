@@ -69,8 +69,10 @@ uint32_t lastWebMs = 0;  // último pedido à página (0 = nenhum)
 bool scanning = false;
 String scanList;  // redes vistas na última busca, já em HTML (botões)
 
-uint8_t testLed = 0;  // luz sendo identificada pela página (0 = nenhuma)
+constexpr uint8_t TEST_BRIGHTNESS = 3;
+uint8_t testLed = 0;  // 0 = nada; 1 ou 2 = piscando essa luz; TEST_BRIGHTNESS = mostrando o brilho
 uint32_t testLedUntilMs = 0;
+uint8_t testBright1 = 100, testBright2 = 100;  // brilho escolhido na página, ainda não salvo
 
 String updateError;       // motivo da recusa ou falha da atualização em andamento
 bool updateDone = false;  // imagem recebida inteira e conferida
@@ -79,11 +81,21 @@ bool due(uint32_t now, uint32_t at) { return static_cast<int32_t>(now - at) >= 0
 
 // ---------- LEDs ----------
 
-void writeLed(uint8_t r, uint8_t g, uint8_t b, tally::Color c) {
+// 'duty' vai de 0 (apagado) a 255 (brilho total). Só escreve quando muda: repetir o PWM a cada volta
+// do loop faria a luz tremer. O setup() deixa todos os pinos apagados, como o estado inicial daqui.
+void writePin(uint8_t pin, uint8_t duty) {
+  static uint8_t last[40] = {0};
+  if (last[pin] == duty) return;
+  last[pin] = duty;
+  analogWrite(pin, TALLY_LED_ON_LEVEL == HIGH ? duty : 255 - duty);
+}
+
+void writeLed(uint8_t r, uint8_t g, uint8_t b, tally::Color c, uint8_t percent) {
   uint8_t bits = tally::colorBits(c);
-  digitalWrite(r, (bits & 1) ? TALLY_LED_ON_LEVEL : TALLY_LED_OFF_LEVEL);
-  digitalWrite(g, (bits & 2) ? TALLY_LED_ON_LEVEL : TALLY_LED_OFF_LEVEL);
-  digitalWrite(b, (bits & 4) ? TALLY_LED_ON_LEVEL : TALLY_LED_OFF_LEVEL);
+  uint8_t on = tally::pwmDuty(percent);
+  writePin(r, (bits & 1) ? on : 0);
+  writePin(g, (bits & 2) ? on : 0);
+  writePin(b, (bits & 4) ? on : 0);
 }
 
 tally::Link currentLink() {
@@ -94,18 +106,23 @@ tally::Link currentLink() {
 
 void updateLeds() {
   if (testLed != 0 && due(millis(), testLedUntilMs)) testLed = 0;
+  if (testLed == TEST_BRIGHTNESS) {  // as duas em vermelho, com o brilho escolhido na página
+    writeLed(PIN_RED1, PIN_GREEN1, PIN_BLUE1, tally::Color::Red, testBright1);
+    writeLed(PIN_RED2, PIN_GREEN2, PIN_BLUE2, tally::Color::Red, testBright2);
+    return;
+  }
   if (testLed != 0) {  // pisca em vermelho só a luz escolhida
     tally::Color c = (millis() / 250) % 2 == 0 ? tally::Color::Red : tally::Color::Off;
-    writeLed(PIN_RED1, PIN_GREEN1, PIN_BLUE1, testLed == 1 ? c : tally::Color::Off);
-    writeLed(PIN_RED2, PIN_GREEN2, PIN_BLUE2, testLed == 2 ? c : tally::Color::Off);
+    writeLed(PIN_RED1, PIN_GREEN1, PIN_BLUE1, testLed == 1 ? c : tally::Color::Off, cfg.bright1);
+    writeLed(PIN_RED2, PIN_GREEN2, PIN_BLUE2, testLed == 2 ? c : tally::Color::Off, cfg.bright2);
     return;
   }
   tally::Link link = currentLink();
   bool blinkOn = (millis() / 500) % 2 == 0;
   writeLed(PIN_RED1, PIN_GREEN1, PIN_BLUE1,
-           tally::ledColor(cfg.mode1, link, hub.state, hub.air, blinkOn, apActive));
+           tally::ledColor(cfg.mode1, link, hub.state, hub.air, blinkOn, apActive), cfg.bright1);
   writeLed(PIN_RED2, PIN_GREEN2, PIN_BLUE2,
-           tally::ledColor(cfg.mode2, link, hub.state, hub.air, blinkOn, apActive));
+           tally::ledColor(cfg.mode2, link, hub.state, hub.air, blinkOn, apActive), cfg.bright2);
 }
 
 // ---------- Wi-Fi ----------
@@ -427,7 +444,12 @@ void reply(int code, const char* text) {
 
 void handleTestLed() {
   long n = server.arg("n").toInt();
-  if (n == 1 || n == 2) {
+  if (server.hasArg("b1") && server.hasArg("b2")) {  // ver o brilho antes de salvar
+    testBright1 = tally::clampPercent(server.arg("b1").toInt());
+    testBright2 = tally::clampPercent(server.arg("b2").toInt());
+    testLed = TEST_BRIGHTNESS;
+    testLedUntilMs = millis() + 5000;
+  } else if (n == 1 || n == 2) {
     testLed = n;
     testLedUntilMs = millis() + 3000;
   }
@@ -441,8 +463,8 @@ void showUpdating() {
   auto color = [](tally::Mode m) {
     return m == tally::Mode::ProgramOnly || m == tally::Mode::OnAir ? tally::Color::Off : tally::Color::White;
   };
-  writeLed(PIN_RED1, PIN_GREEN1, PIN_BLUE1, color(cfg.mode1));
-  writeLed(PIN_RED2, PIN_GREEN2, PIN_BLUE2, color(cfg.mode2));
+  writeLed(PIN_RED1, PIN_GREEN1, PIN_BLUE1, color(cfg.mode1), cfg.bright1);
+  writeLed(PIN_RED2, PIN_GREEN2, PIN_BLUE2, color(cfg.mode2), cfg.bright2);
 }
 
 // A imagem só é usada se chegar inteira e com o MD5 certo; senão o programa atual continua.
@@ -513,6 +535,8 @@ void handleSave() {
   c.camera = cam;
   c.mode1 = toMode(server.arg("m1").toInt());
   c.mode2 = toMode(server.arg("m2").toInt());
+  if (server.hasArg("b1")) c.bright1 = tally::clampPercent(server.arg("b1").toInt());
+  if (server.hasArg("b2")) c.bright2 = tally::clampPercent(server.arg("b2").toInt());
   c.lowTx = server.hasArg("lowtx");
 
   bool wifiTargetChanged = strcmp(c.ssid, cfg.ssid) != 0;

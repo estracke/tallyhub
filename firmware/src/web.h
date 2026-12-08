@@ -18,6 +18,7 @@ summary{font-weight:600;cursor:pointer}
 label{display:block;margin-top:14px;font-weight:600}
 input,select{width:100%;margin-top:4px;padding:12px;font-size:16px;border-radius:10px;border:1px solid #3a3f4d;background:#12141a;color:inherit}
 input[type=checkbox]{width:auto;margin-right:8px}
+input[type=range]{padding:10px 0;border:0;background:none;accent-color:#2563eb}
 .h{display:block;color:#9aa1b2;font-weight:400;font-size:.88em;margin:6px 0 0}
 button{font-size:15px;border:0;border-radius:10px;padding:10px 14px;background:#2d3240;color:inherit;margin:8px 6px 0 0}
 .save{width:100%;padding:16px;font-size:17px;font-weight:700;background:#2563eb;margin:4px 0}
@@ -56,6 +57,8 @@ catch(e){$('card').className='';$('st').textContent='SEM RESPOSTA';$('sub').text
 setTimeout(u,2000)}u();
 document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{$('ssid').value=b.dataset.s;$('pass').focus()});
 document.querySelectorAll('[data-led]').forEach(b=>b.onclick=()=>fetch('/testled?n='+b.dataset.led,{method:'POST'}));
+document.querySelectorAll('[data-bri]').forEach(r=>{r.oninput=()=>$(r.dataset.bri).textContent=r.value+'%';
+r.onchange=()=>fetch('/testled?b1='+$('b1').value+'&b2='+$('b2').value,{method:'POST'})});
 </script></body></html>
 )HTML";
 
@@ -113,7 +116,7 @@ inline void addSecret(String& p, const __FlashStringHelper* label, const char* f
   p += F("\">Apagar a senha salva</label>");
 }
 
-inline void addLight(String& p, int number, tally::Mode current) {
+inline void addLight(String& p, int number, tally::Mode current, uint8_t bright) {
   static const char* const NAMES[] = {"Vermelho no ar, verde no preview", "Verde sempre aceso, vermelho no ar",
                                       "Só vermelho (frente, sem avisos)", "Transmissão On Air (sem avisos)"};
   p += F("<label>Luz ");
@@ -130,7 +133,21 @@ inline void addLight(String& p, int number, tally::Mode current) {
     p += NAMES[i - 1];
     p += F("</option>");
   }
-  p += F("</select></label>");
+  p += F("</select></label><label>Brilho da luz ");
+  p += number;
+  p += F(": <output id=\"v");
+  p += number;
+  p += F("\">");
+  p += bright;
+  p += F("%</output><input type=\"range\" min=\"1\" max=\"100\" id=\"b");
+  p += number;
+  p += F("\" name=\"b");
+  p += number;
+  p += F("\" value=\"");
+  p += bright;
+  p += F("\" data-bri=\"v");
+  p += number;
+  p += F("\"></label>");
 }
 
 inline void addLightTest(String& p) {
@@ -147,7 +164,7 @@ inline void addLightTest(String& p) {
 
 inline String buildBody(const Config& c, const char* mac, const String& networks) {
   String p;
-  p.reserve(5000 + networks.length());
+  p.reserve(5800 + networks.length());
   p += F("<div id=\"card\"><b id=\"st\">...</b><span id=\"sub\"></span></div>"
          "<section id=\"ver\"><span id=\"vertext\">Versão " TALLY_VERSION "</span>"
          "<a id=\"verbtn\" class=\"btn\" target=\"_blank\" hidden>Atualizar pelo hub</a></section><p class=\"h\">");
@@ -172,9 +189,10 @@ inline String buildBody(const Config& c, const char* mac, const String& networks
             F("Em branco mantém a senha salva. Ao trocar de rede, digite a senha."));
 
   p += F("</section><section><h2>Luzes</h2><span class=\"h\">Na luz virada para quem aparece na câmera, use "
-         "“Só vermelho”.</span>");
-  addLight(p, 1, c.mode1);
-  addLight(p, 2, c.mode2);
+         "“Só vermelho”. Ao soltar o controle de brilho, as duas acendem em vermelho por 5 segundos para "
+         "você comparar. Vale de verdade depois de salvar.</span>");
+  addLight(p, 1, c.mode1, c.bright1);
+  addLight(p, 2, c.mode2, c.bright2);
 
   p += F("</section>");
   addLightTest(p);

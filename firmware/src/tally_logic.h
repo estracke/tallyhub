@@ -115,6 +115,12 @@ inline uint8_t colorBits(Color c) {
   return 0;
 }
 
+// Brilho de cada luz, em porcentagem. Fora de 1..100 é puxado para o limite.
+inline uint8_t clampPercent(long v) { return v < 1 ? 1 : v > 100 ? 100 : static_cast<uint8_t>(v); }
+
+// Valor de PWM (0..255) de uma luz acesa com esse brilho.
+inline uint8_t pwmDuty(uint8_t percent) { return static_cast<uint8_t>((clampPercent(percent) * 255u + 50u) / 100u); }
+
 // O hub está vivo se chegou mensagem nos últimos timeoutMs. Seguro contra a virada do millis().
 inline bool hubAlive(uint32_t nowMs, uint32_t lastMsgMs, bool haveAny, uint32_t timeoutMs) {
   return haveAny && (uint32_t)(nowMs - lastMsgMs) <= timeoutMs;

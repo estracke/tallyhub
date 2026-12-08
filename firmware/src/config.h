@@ -22,6 +22,8 @@ struct Config {
   uint16_t camera = 1;
   tally::Mode mode1 = tally::Mode::Normal;
   tally::Mode mode2 = tally::Mode::Normal;
+  uint8_t bright1 = 100;  // brilho de cada luz, em porcentagem
+  uint8_t bright2 = 100;
   bool lowTx = TALLY_DEFAULT_LOW_TX;
 };
 
@@ -45,6 +47,8 @@ inline bool loadConfig(Config& c) {
   c.camera = doc["camera"] | 1;
   c.mode1 = toMode(doc["mode1"] | 1);
   c.mode2 = toMode(doc["mode2"] | 1);
+  c.bright1 = tally::clampPercent(doc["bright1"] | 100);  // configuração salva antes do brilho: 100%
+  c.bright2 = tally::clampPercent(doc["bright2"] | 100);
   c.lowTx = doc["lowTx"] | static_cast<bool>(TALLY_DEFAULT_LOW_TX);
   return true;
 }
@@ -61,6 +65,8 @@ inline bool saveConfig(const Config& c) {
   doc["camera"] = c.camera;
   doc["mode1"] = static_cast<int>(c.mode1);
   doc["mode2"] = static_cast<int>(c.mode2);
+  doc["bright1"] = c.bright1;
+  doc["bright2"] = c.bright2;
   doc["lowTx"] = c.lowTx;
 
   File f = LittleFS.open(CONFIG_TMP_PATH, "w");

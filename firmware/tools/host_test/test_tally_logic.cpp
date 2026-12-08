@@ -145,7 +145,17 @@ void testVersion() {
   CHECK(parse("{\"v\":1,\"seq\":1}", 1, m) && m.firmware[0] == '\0');
 }
 
+void testBrightness() {
+  CHECK(clampPercent(0) == 1 && clampPercent(-5) == 1);  // nunca apaga a luz sem querer
+  CHECK(clampPercent(1) == 1 && clampPercent(40) == 40 && clampPercent(100) == 100);
+  CHECK(clampPercent(101) == 100 && clampPercent(100000) == 100);
+  CHECK(pwmDuty(100) == 255);
+  CHECK(pwmDuty(50) == 128);
+  CHECK(pwmDuty(1) == 3);  // o mínimo ainda acende
+}
+
 int main() {
+  testBrightness();
   testParse();
   testColors();
   testLink();
