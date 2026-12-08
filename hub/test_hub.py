@@ -4,6 +4,7 @@ import base64
 import hashlib
 import io
 import json
+import ssl
 import struct
 import sys
 import tempfile
@@ -251,6 +252,12 @@ class UpdateTest(unittest.TestCase):
         manifest = {"version": version, "sha256": sha256 or hashlib.sha256(self.INSTALLER).hexdigest()}
         return {atualiza.LATEST: json.dumps(manifest).encode(),
                 f"{atualiza.DOWNLOADS}v{version}/HubDeTally-Instalar-{version}.exe": self.INSTALLER}
+
+    def test_leva_certificados_proprios_sem_desligar_a_conferencia(self):
+        context = atualiza.ssl_context()
+        self.assertEqual((context.verify_mode, context.check_hostname), (ssl.CERT_REQUIRED, True))
+        if atualiza.certifi:  # vale mesmo num Windows que ainda não guardou os certificados raiz
+            self.assertGreater(context.cert_store_stats()["x509_ca"], 100)
 
     def test_so_oferece_versao_mais_nova(self):
         self.assertEqual(atualiza.check("1.1.9", fake_github(self.release()))["version"], "1.2.0")

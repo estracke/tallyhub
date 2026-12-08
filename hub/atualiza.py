@@ -8,10 +8,16 @@ Só baixa quando a pessoa manda, e só instala se o arquivo conferir com o SHA-2
 import hashlib
 import json
 import re
+import ssl
 import urllib.request
 from pathlib import Path
 
-VERSION = "1.5.0"
+try:
+    import certifi  # lista de certificados da Mozilla; vai junto no instalador
+except ImportError:
+    certifi = None  # rodando direto do código: só os certificados do Windows
+
+VERSION = "1.5.1"
 REPO = "estracke/tallyhub"  # repositório público só com o hub e o firmware
 LATEST = f"https://github.com/{REPO}/releases/latest/download/versao.json"
 DOWNLOADS = f"https://github.com/{REPO}/releases/download/"
@@ -29,9 +35,22 @@ def parse_version(text):
     return tuple(int(part) for part in match.groups()) if match else None
 
 
+def ssl_context():
+    """Certificados do Windows mais a lista da Mozilla.
+
+    O Windows só guarda um certificado raiz depois que precisa dele, e o Python não vai buscar o que falta
+    (o navegador tem a própria lista). Sem a segunda lista, alguns computadores não conseguem falar com o GitHub.
+    A conferência do certificado e do endereço continua ligada.
+    """
+    context = ssl.create_default_context()
+    if certifi:
+        context.load_verify_locations(certifi.where())
+    return context
+
+
 def open_url(url):
     request = urllib.request.Request(url, headers={"User-Agent": "HubDeTally"})
-    return urllib.request.urlopen(request, timeout=20)
+    return urllib.request.urlopen(request, timeout=20, context=ssl_context())
 
 
 def check(current=VERSION, opener=open_url):

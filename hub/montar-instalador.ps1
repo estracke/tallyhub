@@ -1,5 +1,5 @@
 # Gera hub\instalador\HubDeTally-Instalar-<versão>.exe.
-# Precisa de: pip install pyinstaller platformio   e   winget install JRSoftware.InnoSetup
+# Precisa de: pip install pyinstaller platformio certifi   e   winget install JRSoftware.InnoSetup
 $ErrorActionPreference = 'Stop'
 $python = "$env:LOCALAPPDATA\Programs\Python\Python312\python.exe"
 if (-not (Test-Path $python)) { $python = 'python' }
@@ -9,7 +9,11 @@ if (-not $iscc) { throw 'Inno Setup 6 não encontrado.' }
 
 & "$PSScriptRoot\montar-firmware.ps1"
 
-& $python -m PyInstaller --noconfirm --clean --windowed --log-level WARN --name HubDeTally `
+# Sem o certifi o instalador sairia sem os certificados, e alguns computadores não achariam atualização.
+& $python -c "import certifi"
+if ($LASTEXITCODE) { throw 'Falta o certifi: pip install certifi' }
+
+& $python -m PyInstaller --noconfirm --clean --windowed --log-level WARN --name HubDeTally --collect-data certifi `
     --add-data "$PSScriptRoot\pagina.html;." --add-data "$PSScriptRoot\tally.ico;." --icon "$PSScriptRoot\tally.ico" --add-data "$PSScriptRoot\firmware_bin;firmware_bin" --paths "$PSScriptRoot" `
     --distpath "$PSScriptRoot\dist" --workpath "$PSScriptRoot\build" --specpath "$PSScriptRoot\build" `
     "$PSScriptRoot\app.py"
