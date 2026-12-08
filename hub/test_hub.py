@@ -5,12 +5,14 @@ import hashlib
 import io
 import json
 import struct
+import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
 
 import atualiza
+import bandeja
 from firmware_tally import TallyUpdates
 from fontes import (ACK, ACK_REQUEST, HELLO, AtemSource, ObsSource, VmixSource, atem_packet, obs_auth,
                     parse_vmix_tally, ws_frame, ws_read)
@@ -120,6 +122,7 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
         self.folder = tempfile.TemporaryDirectory()
         self.hub = Hub(Path(self.folder.name) / "config.json")
         self.hub.config["cameras"] = 4  # os testes não dependem do valor inicial
+        self.hub.firmware.version = ""  # nem de haver programa de tally gerado nesta pasta
         self.hub.start_source()
 
     async def asyncTearDown(self):
@@ -140,6 +143,24 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
         silent = json.loads(self.hub.payload())  # o hub continua presente, mas sem cores
         self.assertNotIn("t", silent)
         self.assertEqual(silent["src"], "Simulador")
+
+    async def test_versao_e_procura_de_atualizacao(self):
+        status = self.hub.status()
+        self.assertEqual((status["version"], status["update"]), (atualiza.VERSION, None))
+        self.assertTrue(self.post("/api/update/check", {})[0].startswith("404"))  # sem a janela não há quem procure
+
+        class Fake:
+            asked = 0
+
+            def check(self):
+                self.asked += 1
+
+            def status(self):
+                return {"new": "9.0.0", "checked": True, "checking": False}
+
+        self.hub.updates = Fake()
+        self.assertTrue(self.post("/api/update/check", {})[0].startswith("200"))
+        self.assertEqual((self.hub.updates.asked, self.hub.status()["update"]["new"]), (1, "9.0.0"))
 
     async def test_inicio_com_o_windows(self):
         self.assertIsNone(self.hub.status()["autostart"])  # fora do programa instalado não aparece
@@ -229,7 +250,7 @@ class UpdateTest(unittest.TestCase):
     def release(self, version="1.2.0", sha256=None):
         manifest = {"version": version, "sha256": sha256 or hashlib.sha256(self.INSTALLER).hexdigest()}
         return {atualiza.LATEST: json.dumps(manifest).encode(),
-                f"{atualiza.DOWNLOADS}v{version}/{atualiza.ASSET}": self.INSTALLER}
+                f"{atualiza.DOWNLOADS}v{version}/HubDeTally-Instalar-{version}.exe": self.INSTALLER}
 
     def test_so_oferece_versao_mais_nova(self):
         self.assertEqual(atualiza.check("1.1.9", fake_github(self.release()))["version"], "1.2.0")
@@ -243,10 +264,11 @@ class UpdateTest(unittest.TestCase):
         github = fake_github(self.release())
         info = atualiza.check("1.0.0", github)
         with tempfile.TemporaryDirectory() as folder:
-            self.assertEqual(atualiza.download(info, folder, github).read_bytes(), self.INSTALLER)
+            saved = atualiza.download(info, folder, github)
+            self.assertEqual((saved.name, saved.read_bytes()), ("HubDeTally-Instalar-1.2.0.exe", self.INSTALLER))
             with self.assertRaises(OSError):
                 atualiza.download(dict(info, sha256="0" * 64), folder, github)
-            self.assertFalse((Path(folder) / atualiza.ASSET).exists())  # não deixa o arquivo errado
+            self.assertFalse(saved.exists())  # não deixa o arquivo errado
 
 
 # ---------------------------------------------------------------- vMix
@@ -493,6 +515,9 @@ class TallyUpdateTest(unittest.IsolatedAsyncioTestCase):
     def shown(self, ident):
         return next(t for t in self.hub.status()["tallies"] if t["id"] == ident)
 
+    async def test_o_tally_fica_sabendo_a_versao_do_hub(self):
+        self.assertEqual(json.loads(self.hub.payload())["fw"], "1.2.0")
+
     async def test_envia_o_programa_conferido(self):
         self.add("aa", 3)
         self.assertEqual((self.shown("aa")["new"], self.shown("aa")["blocked"]), ("1.2.0", ""))
@@ -552,6 +577,23 @@ class TallyUpdateTest(unittest.IsolatedAsyncioTestCase):
         self.add("aa", 3)
         self.assertEqual(self.hub.status()["firmware"], {"version": "", "busy": False})
         self.assertEqual((self.shown("aa")["new"], self.shown("aa")["note"]), ("", ""))
+
+
+# ---------------------------------------------------------------- ícone ao lado do relógio
+
+@unittest.skipUnless(sys.platform == "win32", "só no Windows")
+class TrayTest(unittest.TestCase):
+    def test_outro_hub_aberto_traz_a_janela_de_volta(self):
+        name = bandeja.CLASS_NAME + "Unitario"  # não conversa com um hub que esteja aberto
+        tray = bandeja.Tray("teste", Path(__file__).with_name("tally.ico"), name)
+        self.assertTrue(tray.start_and_wait())
+        try:
+            tray.set_tip("outro texto")
+            self.assertTrue(bandeja.show_running_hub(name))
+            self.assertEqual(tray.requests.get(timeout=3), "show")
+        finally:
+            tray.stop()
+        self.assertFalse(tray.is_alive())
 
 
 if __name__ == "__main__":

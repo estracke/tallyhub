@@ -381,6 +381,11 @@ void handleStatus() {
   }
   out_doc["estado"] = state;
   out_doc["resumo"] = summary;
+  out_doc["versao"] = TALLY_VERSION;
+  bool compared = hubSeen && hub.firmware[0] != 0;
+  out_doc["comparado"] = compared;  // o hub disse qual versão ele tem
+  out_doc["nova"] = compared && tally::newerVersion(hub.firmware, TALLY_VERSION) ? hub.firmware : "";
+  out_doc["paginahub"] = hubSeen ? String("http://") + hubAddr.toString() + ":8080" : String("");
 
   JsonObject doc = out_doc["diag"].to<JsonObject>();
   doc["Wi-Fi"] = wifiUp ? "conectado" : "desconectado";

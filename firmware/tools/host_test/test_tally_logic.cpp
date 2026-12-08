@@ -132,11 +132,25 @@ static void testSecrets() {
   CHECK(strcmp(resolveSecret("antiga", "nova", true, false), "") == 0);
 }
 
+void testVersion() {
+  CHECK(newerVersion("1.3.1", "1.3.0"));
+  CHECK(newerVersion("1.10.0", "1.9.9"));
+  CHECK(newerVersion("2.0.0", "1.99.99"));
+  CHECK(!newerVersion("1.3.0", "1.3.0"));
+  CHECK(!newerVersion("1.2.9", "1.3.0"));
+  CHECK(!newerVersion("", "1.3.0"));
+  CHECK(!newerVersion("teste", "1.3.0"));
+  HubMessage m;
+  CHECK(parse("{\"v\":1,\"seq\":1,\"fw\":\"1.4.0\"}", 1, m) && strcmp(m.firmware, "1.4.0") == 0);
+  CHECK(parse("{\"v\":1,\"seq\":1}", 1, m) && m.firmware[0] == '\0');
+}
+
 int main() {
   testParse();
   testColors();
   testLink();
   testSecrets();
+  testVersion();
   printf("%d verificacoes, %d falhas\n", checks, failures);
   return failures ? 1 : 0;
 }

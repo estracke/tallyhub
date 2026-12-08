@@ -4,11 +4,13 @@ Tally sem fio para **ATEM**, **vMix** e **OBS**: um programa no computador (o hu
 
 ## Instalar no Windows
 
-1. Baixe `HubDeTally-Instalar.exe` da [versão mais nova](../../releases/latest) e execute. O arquivo não tem assinatura
+1. Baixe `HubDeTally-Instalar-<versão>.exe` da [versão mais nova](../../releases/latest) e execute. O arquivo não tem assinatura
    digital: se o Windows avisar, clique em "Mais informações" e "Executar assim mesmo".
 2. Abra o **Hub de Tally**, clique em **Abrir configuração** e escolha ATEM, vMix, OBS ou Simulador.
 3. Ligue os tallys. Eles acham o hub sozinhos. Se o computador tiver mais de uma rede, escolha em
    **Rede dos tallys** a mesma do Wi-Fi deles.
+
+Minimizado, o hub fica ao lado do relógio (no Windows 11, às vezes dentro da setinha `^`).
 
 Quando sai uma versão nova, a janela do hub mostra o botão **Atualizar**. Nada é instalado sem você clicar.
 

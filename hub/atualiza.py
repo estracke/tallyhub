@@ -11,12 +11,16 @@ import re
 import urllib.request
 from pathlib import Path
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 REPO = "estracke/tallyhub"  # repositório público só com o hub e o firmware
-ASSET = "HubDeTally-Instalar.exe"
 LATEST = f"https://github.com/{REPO}/releases/latest/download/versao.json"
 DOWNLOADS = f"https://github.com/{REPO}/releases/download/"
 MAX_BYTES = 200 * 1024 * 1024
+
+
+def installer_name(version):
+    """Com a versão no nome, um download não grava por cima do anterior."""
+    return f"HubDeTally-Instalar-{version}.exe"
 
 
 def parse_version(text):
@@ -39,11 +43,11 @@ def check(current=VERSION, opener=open_url):
     if not found or found <= parse_version(current) or not re.fullmatch(r"[0-9a-f]{64}", digest):
         return None
     version = ".".join(map(str, found))
-    return {"version": version, "url": f"{DOWNLOADS}v{version}/{ASSET}", "sha256": digest}
+    return {"version": version, "url": f"{DOWNLOADS}v{version}/{installer_name(version)}", "sha256": digest}
 
 def download(info, folder, opener=open_url):
     """Baixa o instalador e confere o conteúdo. Levanta OSError se não bater."""
-    target = Path(folder) / ASSET
+    target = Path(folder) / installer_name(info["version"])
     digest, size = hashlib.sha256(), 0
     with opener(info["url"]) as response, open(target, "wb") as out:
         while block := response.read(64 * 1024):

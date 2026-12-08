@@ -41,10 +41,14 @@ a{color:#7fb0ff}
 <body>
 <main>
 <div id="card"><b id="title">...</b><span id="detail"></span></div>
-<section id="newver" hidden></section>
+<section>
+  <div id="vertext">Hub de Tally</div>
+  <span class="h" id="newver" hidden></span>
+  <div class="actions" id="verbox" hidden><button type="button" id="vercheck">Procurar atualização</button></div>
+</section>
 
-<section id="simbox" hidden>
-  <h2>Mesa de teste</h2>
+<details id="simbox" hidden>
+  <summary>Mesa de teste (simulador)</summary>
   <span class="h">Sem equipamento: escolha aqui quem está no ar.</span>
   <div id="simrows"></div>
   <div class="actions">
@@ -52,7 +56,7 @@ a{color:#7fb0ff}
     <button id="air">Transmissão: desligada</button>
     <button id="mute">Parar de enviar</button>
   </div>
-</section>
+</details>
 
 <form id="form">
 <section>
@@ -61,7 +65,7 @@ a{color:#7fb0ff}
     <label><input type="radio" name="source" value="atem">ATEM</label>
     <label><input type="radio" name="source" value="vmix">vMix</label>
     <label><input type="radio" name="source" value="obs">OBS</label>
-    <label><input type="radio" name="source" value="sim">Simulador</label>
+    <label><input type="radio" name="source" value="sim">Simulador (teste)</label>
   </div>
   <div data-for="atem">
     <label>IP do ATEM<input id="atem_ip" inputmode="decimal" placeholder="192.168.1.240"></label>
@@ -156,7 +160,8 @@ function rows() {
     atem: 'Número da entrada do ATEM para cada câmera. Vazio = o mesmo número.',
     vmix: 'Número do input do vMix para cada câmera. Vazio = o mesmo número.',
     obs: scenes.length ? 'Cena do OBS para cada câmera. Automático = ordem da lista do OBS.' : 'Salve e conecte no OBS para escolher as cenas.',
-    sim: 'Cores atuais de cada câmera.'}[source];
+    sim: ''}[source];
+  $('rows').hidden = source === 'sim';  // sem equipamento não há entrada para escolher
   if (key !== rowsKey) {
     rowsKey = key;
     const map = last.config.map[source] || {};
@@ -239,12 +244,22 @@ async function update() {
   const own = location.hostname;
   $('addr').textContent = last.listening ||
     (/^(localhost$|127\.)/.test(own) && last.adapters.length ? last.adapters[0].ip : own);
-  // Atualizar é só na janela do hub: a página não tem login e qualquer um da rede a abre.
-  $('newver').hidden = !last.update;
-  $('newver').textContent = `Há uma versão nova (${last.update}). Atualize pela janela do hub no computador.`;
+  versionBox();
   $('pcbox').hidden = last.autostart === null;
   $('autostart').checked = last.autostart === true;
   tallyList();
+}
+
+// Instalar é só na janela do hub: a página não tem login e qualquer um da rede a abre.
+function versionBox() {
+  const u = last.update;
+  const state = !u ? '' : u.checking ? 'procurando…' : u.new ? 'há versão nova' :
+    u.checked === true ? 'em dia' : u.checked === false ? 'não consegui verificar' : '';
+  $('vertext').textContent = `Hub de Tally · versão ${last.version}` + (state ? ` · ${state}` : '');
+  $('newver').hidden = !(u && u.new);
+  $('newver').textContent = u && u.new ? `Para instalar a ${u.new}, clique em Atualizar na janela do hub, no computador.` : '';
+  $('verbox').hidden = !u;
+  $('vercheck').disabled = !!(u && u.checking);
 }
 
 // As linhas são mantidas e só o conteúdo muda: refazer a cada segundo faria o toque no botão se perder.
@@ -272,7 +287,8 @@ function tallyList() {
     const row = tallyRows.get(t.id) || tallyRow(t.id);
     row.name = t.name || t.id;
     row.text.textContent = `Câmera ${t.cam} · ${row.name} · ` +
-      (t.online ? `sinal ${t.rssi} dBm` : 'desconectado') + (t.fw ? ` · versão ${t.fw}` : '') + ' · ';
+      (t.online ? `sinal ${t.rssi} dBm` : 'desconectado') + (t.fw ? ` · versão ${t.fw}` : '') +
+      (!t.online || !t.fw || t.note || !last.firmware.version ? '' : t.new ? ' (há versão nova)' : ' (em dia)') + ' · ';
     row.link.href = 'http://' + t.ip;
     const wait = t.new && t.blocked ? 'Agora não dá para atualizar: ' + t.blocked + '.' : '';
     row.msg.textContent = t.progress || wait || t.note;
@@ -300,6 +316,7 @@ $('updall').onclick = () => {
   if (confirm('Atualizar os tallys, um de cada vez?\nOs que estiverem no programa ou no preview ficam para depois.'))
     updateTallies({all: true});
 };
+$('vercheck').onclick = () => post('/api/update/check', {}).then(update);
 $('autostart').onchange = () => post('/api/autostart', {enabled: $('autostart').checked}).then(update);
 
 $('form').onsubmit = async event => {

@@ -27,6 +27,7 @@ struct HubMessage {
   State state = State::Off;  // estado da câmera deste tally
   bool listed = false;   // a câmera aparece na mensagem?
   char source[16] = "";  // de onde o hub recebe ("ATEM", "vMix"...), opcional, só para mostrar na página
+  char firmware[16] = "";  // versão do programa de tally que o hub tem, opcional
 };
 
 // Protocolo v1: {"v":1,"seq":1042,"air":false,"t":{"1":"pgm","2":"pvw","3":"off"}}
@@ -44,6 +45,7 @@ inline bool parseHubMessage(const char* payload, size_t len, uint16_t camNo, Hub
   m.hasState = !t.isNull();
   m.air = doc["air"].as<bool>();
   snprintf(m.source, sizeof m.source, "%s", doc["src"] | "");  // corta se for maior que o campo
+  snprintf(m.firmware, sizeof m.firmware, "%s", doc["fw"] | "");
 
   char key[8];
   snprintf(key, sizeof key, "%u", (unsigned)camNo);
@@ -56,6 +58,17 @@ inline bool parseHubMessage(const char* payload, size_t len, uint16_t camNo, Hub
   }
   out = m;
   return true;
+}
+
+// "1.10.0" é mais nova que "1.9.0". Texto que não é versão nunca é considerado mais novo.
+inline bool newerVersion(const char* candidate, const char* current) {
+  unsigned a[3], b[3];
+  if (sscanf(candidate, "%u.%u.%u", &a[0], &a[1], &a[2]) != 3) return false;
+  if (sscanf(current, "%u.%u.%u", &b[0], &b[1], &b[2]) != 3) return false;
+  for (int i = 0; i < 3; ++i) {
+    if (a[i] != b[i]) return a[i] > b[i];
+  }
+  return false;
 }
 
 // Mesma regra do getLedColor() do ATEM_tally_light.ino de 2021.

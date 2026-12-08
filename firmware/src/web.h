@@ -4,6 +4,7 @@
 #include <Arduino.h>
 
 #include "config.h"
+#include "version.h"
 
 static const char PAGE_HEAD[] PROGMEM = R"HTML(<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark">
@@ -24,6 +25,8 @@ button{font-size:15px;border:0;border-radius:10px;padding:10px 14px;background:#
 #card b{display:block;font-size:2.2em;line-height:1.1}
 #card.pgm{background:#c62828}#card.pvw{background:#2e7d32}#card.warn{background:#f2c200;color:#111}
 #card.nob{background:#ad1457}#card.now{background:#1565c0}
+.btn{display:block;text-align:center;text-decoration:none;font-weight:700;color:#fff;background:#2563eb;border-radius:10px;padding:12px;margin-top:10px}
+[hidden]{display:none!important}
 table{width:100%;border-collapse:collapse;font-size:.9em;margin-top:8px}
 td{padding:6px 0;border-bottom:1px solid #2d3240;vertical-align:top}td+td{text-align:right;padding-left:8px}
 </style></head><body><main>
@@ -46,6 +49,8 @@ const T={pgm:['NO AR','pgm'],pvw:['PREVIEW','pvw'],off:['LIVRE',''],semcamera:['
 semhub:['HUB PARADO','warn'],semcentral:['SEM HUB','nob'],semwifi:['SEM WI-FI','now']};
 async function u(){try{const d=await(await fetch('/status')).json(),[t,c]=T[d.estado];
 $('card').className=c;$('st').textContent=t;$('sub').textContent=d.resumo;
+$('vertext').textContent='Versão '+d.versao+(d.nova?' · há versão nova: '+d.nova:d.comparado?' · em dia':' · sem hub para comparar');
+$('verbtn').hidden=!d.nova;$('verbtn').href=d.paginahub;
 const tb=$('diag');tb.textContent='';for(const[k,v]of Object.entries(d.diag)){const r=tb.insertRow();r.insertCell().textContent=k;r.insertCell().textContent=v}}
 catch(e){$('card').className='';$('st').textContent='SEM RESPOSTA';$('sub').textContent='Confira se o celular está na mesma rede do tally.'}
 setTimeout(u,2000)}u();
@@ -125,17 +130,27 @@ inline void addLight(String& p, int number, tally::Mode current) {
     p += NAMES[i - 1];
     p += F("</option>");
   }
-  p += F("</select></label><button type=\"button\" data-led=\"");
-  p += number;
-  p += F("\">Piscar a luz ");
-  p += number;
-  p += F(" para identificar</button>");
+  p += F("</select></label>");
+}
+
+inline void addLightTest(String& p) {
+  p += F("<details><summary>Testar as luzes</summary><span class=\"h\">Pisca uma luz para saber qual é qual.</span>");
+  for (int number = 1; number <= 2; ++number) {
+    p += F("<button type=\"button\" data-led=\"");
+    p += number;
+    p += F("\">Piscar a luz ");
+    p += number;
+    p += F("</button>");
+  }
+  p += F("</details>");
 }
 
 inline String buildBody(const Config& c, const char* mac, const String& networks) {
   String p;
   p.reserve(5000 + networks.length());
-  p += F("<div id=\"card\"><b id=\"st\">...</b><span id=\"sub\"></span></div><p class=\"h\">");
+  p += F("<div id=\"card\"><b id=\"st\">...</b><span id=\"sub\"></span></div>"
+         "<section id=\"ver\"><span id=\"vertext\">Versão " TALLY_VERSION "</span>"
+         "<a id=\"verbtn\" class=\"btn\" target=\"_blank\" hidden>Atualizar pelo hub</a></section><p class=\"h\">");
   p += c.name[0] ? htmlEscape(c.name) : String(F("Tally"));
   p += F(" · câmera ");
   p += c.camera;
@@ -161,7 +176,9 @@ inline String buildBody(const Config& c, const char* mac, const String& networks
   addLight(p, 1, c.mode1);
   addLight(p, 2, c.mode2);
 
-  p += F("</section><details><summary>Avançado</summary>");
+  p += F("</section>");
+  addLightTest(p);
+  p += F("<details><summary>Avançado</summary>");
   addInput(p, F("IP do hub (opcional)"), "hubip", c.hubIp, 15, F("inputmode=\"decimal\""),
            F("Deixe vazio: o tally acha o hub sozinho. O ATEM, vMix ou OBS é escolhido na página do hub."));
   p += F("<label><input type=\"checkbox\" name=\"lowtx\"");

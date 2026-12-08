@@ -11,6 +11,7 @@ import ipaddress
 import json
 from pathlib import Path
 
+from atualiza import VERSION
 from firmware_tally import TallyUpdates
 from fontes import SOURCES, SimSource
 from rede import HUB_PORT, Tallies, adapters, log, open_socket
@@ -95,7 +96,7 @@ class Hub:
         self.listening = ""           # IP em que os tallys estão sendo atendidos; vazio = todas as placas
         self.network_changed = asyncio.Event()
         self.startup = None  # registra a abertura junto com o Windows; só existe no programa instalado
-        self.update = None   # número da versão nova, quando a janela encontra uma
+        self.updates = None  # procura versões novas do hub; só existe com a janela
         try:
             saved = json.loads(self.config_path.read_text(encoding="utf-8"))
         except FileNotFoundError:
@@ -143,6 +144,8 @@ class Hub:
         """Pacote para os tallys. Sem dados atuais da fonte, vai sem as cores."""
         self.seq += 1
         message = {"v": 1, "seq": self.seq, "src": self.source.label}
+        if self.firmware.version:
+            message["fw"] = self.firmware.version  # o tally mostra na página se está atrasado
         if self.source.ready:
             message.update(air=self.source.air, t=self.states())
         return json.dumps(message, separators=(",", ":")).encode()
@@ -176,7 +179,8 @@ class Hub:
             "adapters": self.adapters(),
             "listening": self.listening,
             "autostart": self.config["autostart"] if self.startup else None,
-            "update": self.update,
+            "version": VERSION,
+            "update": self.updates.status() if self.updates else None,
             "tallies": self.firmware.listing(),
             "firmware": {"version": self.firmware.version, "busy": self.firmware.busy},
         }
@@ -233,6 +237,9 @@ class Hub:
                 if not data.get("all") and not isinstance(data.get("id"), str):
                     raise ValueError("diga qual tally")
                 self.firmware.start(None if data.get("all") else data["id"])
+                return answer("200 OK", {"ok": True})
+            if path == "/api/update/check" and self.updates:
+                self.updates.check()  # só procura; instalar é na janela do hub
                 return answer("200 OK", {"ok": True})
             if path == "/api/autostart" and self.startup:
                 self.set_autostart(bool(data["enabled"]))

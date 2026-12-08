@@ -1,7 +1,7 @@
 #pragma once
 // Versão do programa do tally. Aumente sempre que mudar o firmware: é por ela que o hub sabe quem atualizar.
 #ifndef TALLY_VERSION
-#define TALLY_VERSION "1.2.0"
+#define TALLY_VERSION "1.3.0"
 #endif
 
 // Mesmo nome do ambiente no platformio.ini: o hub só envia a imagem feita para esta placa.
