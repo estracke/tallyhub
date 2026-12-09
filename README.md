@@ -2,6 +2,8 @@
 
 Tally sem fio para **ATEM**, **vMix** e **OBS**: um programa no computador (o hub) e tallys com ESP8266 ou ESP32.
 
+**[Manual de uso](manual/README.md)** · **[Ligações das luzes](manual/LIGACOES.md)**
+
 ## Instalar no Windows
 
 1. Baixe `HubDeTally-Instalar-<versão>.exe` da [versão mais nova](../../releases/latest) e execute. O arquivo não tem assinatura
@@ -24,6 +26,7 @@ O hub e os tallys conversam sem senha: use em uma rede sua.
 
 - `hub/`: o hub (Python, só a biblioteca padrão) e o instalador
 - `firmware/`: o programa do tally (PlatformIO)
+- `manual/`: o manual de uso e os esquemas de ligação
 
 ## Licença e créditos
 

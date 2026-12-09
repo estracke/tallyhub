@@ -17,7 +17,7 @@ try:
 except ImportError:
     certifi = None  # rodando direto do código: só os certificados do Windows
 
-VERSION = "1.5.1"
+VERSION = "1.5.2"
 REPO = "estracke/tallyhub"  # repositório público só com o hub e o firmware
 LATEST = f"https://github.com/{REPO}/releases/latest/download/versao.json"
 DOWNLOADS = f"https://github.com/{REPO}/releases/download/"

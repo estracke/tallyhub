@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="492" viewBox="0 0 720 492" role="img" aria-label="Ligação das luzes na D1 mini">
+<rect width="720" height="492" rx="14" fill="#ffffff" stroke="#d0d4dc"/>
+<text x="360" y="34" font-size="21" text-anchor="middle" fill="#111" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">Wemos D1 mini (ESP8266)</text>
+<text x="360" y="58" font-size="14" text-anchor="middle" fill="#555" font-family="Segoe UI, Helvetica, Arial, sans-serif">antena para cima, USB para baixo</text>
+<rect x="255" y="74" width="210" height="352" rx="10" fill="#1d2430"/>
+<rect x="325" y="412" width="70" height="30" rx="5" fill="#b8bec9"/>
+<text x="360" y="432" font-size="13" text-anchor="middle" fill="#111" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">USB</text>
+<circle cx="255" cy="106" r="9" fill="#c9a54a" stroke="#fff" stroke-width="2"/>
+<text x="273" y="111" font-size="15" text-anchor="start" fill="#8d96a8" font-family="Segoe UI, Helvetica, Arial, sans-serif">RST</text>
+<circle cx="255" cy="148" r="9" fill="#c9a54a" stroke="#fff" stroke-width="2"/>
+<text x="273" y="153" font-size="15" text-anchor="start" fill="#8d96a8" font-family="Segoe UI, Helvetica, Arial, sans-serif">A0</text>
+<circle cx="255" cy="190" r="9" fill="#d32f2f" stroke="#fff" stroke-width="2"/>
+<text x="273" y="195" font-size="15" text-anchor="start" fill="#fff" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">D0</text>
+<line x1="245" y1="190" x2="205" y2="190" stroke="#d32f2f" stroke-width="4"/>
+<text x="45" y="195" font-size="15" text-anchor="start" fill="#d32f2f" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">Luz 1 · vermelho</text>
+<circle cx="255" cy="232" r="9" fill="#2e7d32" stroke="#fff" stroke-width="2"/>
+<text x="273" y="237" font-size="15" text-anchor="start" fill="#fff" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">D5</text>
+<line x1="245" y1="232" x2="205" y2="232" stroke="#2e7d32" stroke-width="4"/>
+<text x="45" y="237" font-size="15" text-anchor="start" fill="#2e7d32" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">Luz 2 · verde</text>
+<circle cx="255" cy="274" r="9" fill="#1565c0" stroke="#fff" stroke-width="2"/>
+<text x="273" y="279" font-size="15" text-anchor="start" fill="#fff" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">D6</text>
+<line x1="245" y1="274" x2="205" y2="274" stroke="#1565c0" stroke-width="4"/>
+<text x="45" y="279" font-size="15" text-anchor="start" fill="#1565c0" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">Luz 2 · azul</text>
+<circle cx="255" cy="316" r="9" fill="#c9a54a" stroke="#fff" stroke-width="2"/>
+<text x="273" y="321" font-size="15" text-anchor="start" fill="#8d96a8" font-family="Segoe UI, Helvetica, Arial, sans-serif">D7</text>
+<circle cx="255" cy="358" r="9" fill="#c9a54a" stroke="#fff" stroke-width="2"/>
+<text x="273" y="363" font-size="15" text-anchor="start" fill="#8d96a8" font-family="Segoe UI, Helvetica, Arial, sans-serif">D8</text>
+<circle cx="255" cy="400" r="9" fill="#c9a54a" stroke="#fff" stroke-width="2"/>
+<text x="273" y="405" font-size="15" text-anchor="start" fill="#8d96a8" font-family="Segoe UI, Helvetica, Arial, sans-serif">3V3</text>
+<circle cx="465" cy="106" r="9" fill="#c9a54a" stroke="#fff" stroke-width="2"/>
+<text x="447" y="111" font-size="15" text-anchor="end" fill="#8d96a8" font-family="Segoe UI, Helvetica, Arial, sans-serif">TX</text>
+<circle cx="465" cy="148" r="9" fill="#c9a54a" stroke="#fff" stroke-width="2"/>
+<text x="447" y="153" font-size="15" text-anchor="end" fill="#8d96a8" font-family="Segoe UI, Helvetica, Arial, sans-serif">RX</text>
+<circle cx="465" cy="190" r="9" fill="#1565c0" stroke="#fff" stroke-width="2"/>
+<text x="447" y="195" font-size="15" text-anchor="end" fill="#fff" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">D1</text>
+<line x1="475" y1="190" x2="515" y2="190" stroke="#1565c0" stroke-width="4"/>
+<text x="675" y="195" font-size="15" text-anchor="end" fill="#1565c0" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">Luz 1 · azul</text>
+<circle cx="465" cy="232" r="9" fill="#2e7d32" stroke="#fff" stroke-width="2"/>
+<text x="447" y="237" font-size="15" text-anchor="end" fill="#fff" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">D2</text>
+<line x1="475" y1="232" x2="515" y2="232" stroke="#2e7d32" stroke-width="4"/>
+<text x="675" y="237" font-size="15" text-anchor="end" fill="#2e7d32" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">Luz 1 · verde</text>
+<circle cx="465" cy="274" r="9" fill="#c9a54a" stroke="#fff" stroke-width="2"/>
+<text x="447" y="279" font-size="15" text-anchor="end" fill="#8d96a8" font-family="Segoe UI, Helvetica, Arial, sans-serif">D3</text>
+<circle cx="465" cy="316" r="9" fill="#d32f2f" stroke="#fff" stroke-width="2"/>
+<text x="447" y="321" font-size="15" text-anchor="end" fill="#fff" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">D4</text>
+<line x1="475" y1="316" x2="515" y2="316" stroke="#d32f2f" stroke-width="4"/>
+<text x="675" y="321" font-size="15" text-anchor="end" fill="#d32f2f" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">Luz 2 · vermelho</text>
+<circle cx="465" cy="358" r="9" fill="#111111" stroke="#fff" stroke-width="2"/>
+<text x="447" y="363" font-size="15" text-anchor="end" fill="#fff" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">G</text>
+<line x1="475" y1="358" x2="515" y2="358" stroke="#111111" stroke-width="4"/>
+<text x="675" y="363" font-size="15" text-anchor="end" fill="#111111" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">comum das luzes</text>
+<circle cx="465" cy="400" r="9" fill="#c9a54a" stroke="#fff" stroke-width="2"/>
+<text x="447" y="405" font-size="15" text-anchor="end" fill="#8d96a8" font-family="Segoe UI, Helvetica, Arial, sans-serif">5V</text>
+<text x="360" y="474" font-size="13" text-anchor="middle" fill="#555" font-family="Segoe UI, Helvetica, Arial, sans-serif">Vista de cima. Os furos dourados ficam sem nada.</text>
+</svg>

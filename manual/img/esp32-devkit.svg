@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="410" viewBox="0 0 720 410" role="img" aria-label="Ligação das luzes na ESP32 DevKit">
+<rect width="720" height="410" rx="14" fill="#ffffff" stroke="#d0d4dc"/>
+<text x="360" y="34" font-size="21" text-anchor="middle" fill="#111" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">ESP32 DevKit (30 ou 38 pinos)</text>
+<text x="360" y="58" font-size="14" text-anchor="middle" fill="#555" font-family="Segoe UI, Helvetica, Arial, sans-serif">A posição dos pinos muda de placa para placa: siga o número impresso nela.</text>
+<rect x="150" y="76" width="170" height="310" rx="10" fill="#1d2430"/>
+<circle cx="320" cy="106" r="9" fill="#d32f2f" stroke="#fff" stroke-width="2"/>
+<text x="302" y="111" font-size="15" text-anchor="end" fill="#fff" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">32</text>
+<line x1="330" y1="106" x2="410" y2="106" stroke="#d32f2f" stroke-width="4"/>
+<text x="425" y="111" font-size="15" text-anchor="start" fill="#d32f2f" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">Luz 1 · vermelho</text>
+<circle cx="320" cy="148" r="9" fill="#2e7d32" stroke="#fff" stroke-width="2"/>
+<text x="302" y="153" font-size="15" text-anchor="end" fill="#fff" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">33</text>
+<line x1="330" y1="148" x2="410" y2="148" stroke="#2e7d32" stroke-width="4"/>
+<text x="425" y="153" font-size="15" text-anchor="start" fill="#2e7d32" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">Luz 1 · verde</text>
+<circle cx="320" cy="190" r="9" fill="#1565c0" stroke="#fff" stroke-width="2"/>
+<text x="302" y="195" font-size="15" text-anchor="end" fill="#fff" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">25</text>
+<line x1="330" y1="190" x2="410" y2="190" stroke="#1565c0" stroke-width="4"/>
+<text x="425" y="195" font-size="15" text-anchor="start" fill="#1565c0" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">Luz 1 · azul</text>
+<circle cx="320" cy="232" r="9" fill="#d32f2f" stroke="#fff" stroke-width="2"/>
+<text x="302" y="237" font-size="15" text-anchor="end" fill="#fff" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">26</text>
+<line x1="330" y1="232" x2="410" y2="232" stroke="#d32f2f" stroke-width="4"/>
+<text x="425" y="237" font-size="15" text-anchor="start" fill="#d32f2f" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">Luz 2 · vermelho</text>
+<circle cx="320" cy="274" r="9" fill="#2e7d32" stroke="#fff" stroke-width="2"/>
+<text x="302" y="279" font-size="15" text-anchor="end" fill="#fff" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">27</text>
+<line x1="330" y1="274" x2="410" y2="274" stroke="#2e7d32" stroke-width="4"/>
+<text x="425" y="279" font-size="15" text-anchor="start" fill="#2e7d32" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">Luz 2 · verde</text>
+<circle cx="320" cy="316" r="9" fill="#1565c0" stroke="#fff" stroke-width="2"/>
+<text x="302" y="321" font-size="15" text-anchor="end" fill="#fff" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">14</text>
+<line x1="330" y1="316" x2="410" y2="316" stroke="#1565c0" stroke-width="4"/>
+<text x="425" y="321" font-size="15" text-anchor="start" fill="#1565c0" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">Luz 2 · azul</text>
+<circle cx="320" cy="358" r="9" fill="#111111" stroke="#fff" stroke-width="2"/>
+<text x="302" y="363" font-size="15" text-anchor="end" fill="#fff" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">GND</text>
+<line x1="330" y1="358" x2="410" y2="358" stroke="#111111" stroke-width="4"/>
+<text x="425" y="363" font-size="15" text-anchor="start" fill="#111111" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">comum das luzes</text>
+</svg>

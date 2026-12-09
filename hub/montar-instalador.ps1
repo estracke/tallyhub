@@ -9,6 +9,22 @@ if (-not $iscc) { throw 'Inno Setup 6 não encontrado.' }
 
 & "$PSScriptRoot\montar-firmware.ps1"
 
+# Um arquivo completo por placa, para gravar a primeira vez pelo navegador (endereço 0x0). Ver manual\README.md.
+$firmware = Join-Path $PSScriptRoot '..\firmware'
+$esptool = Join-Path ($env:PLATFORMIO_CORE_DIR ?? "$env:USERPROFILE\.platformio") 'packages\tool-esptoolpy\esptool.py'
+New-Item -ItemType Directory -Force "$PSScriptRoot\instalador" | Out-Null
+Remove-Item "$PSScriptRoot\instalador\tally-*.bin"
+Copy-Item "$PSScriptRoot\firmware_bin\d1_mini.bin" "$PSScriptRoot\instalador\tally-d1-mini.bin"  # no ESP8266 o programa já é completo
+foreach ($board in @(@{ env = 'esp32c3_supermini'; chip = 'esp32c3'; name = 'tally-esp32c3-supermini.bin' },
+                     @{ env = 'esp32dev'; chip = 'esp32'; name = 'tally-esp32.bin' })) {
+    $info = (& $python -m platformio project metadata -d $firmware -e $board.env --json-output | Out-String |
+             ConvertFrom-Json).($board.env).extra
+    $parts = @($info.flash_images | ForEach-Object { $_.offset; $_.path }) +
+             @($info.application_offset, "$firmware\.pio\build\$($board.env)\firmware.bin")
+    & $python $esptool --chip $board.chip merge_bin -o "$PSScriptRoot\instalador\$($board.name)" @parts
+    if ($LASTEXITCODE) { throw "Não montei o arquivo completo de $($board.env)." }
+}
+
 # Sem o certifi o instalador sairia sem os certificados, e alguns computadores não achariam atualização.
 & $python -c "import certifi"
 if ($LASTEXITCODE) { throw 'Falta o certifi: pip install certifi' }

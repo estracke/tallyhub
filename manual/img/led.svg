@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="425" viewBox="0 0 720 425" role="img" aria-label="Pernas do LED de três cores: vermelho, comum, verde e azul">
+<rect width="720" height="425" rx="14" fill="#ffffff" stroke="#d0d4dc"/>
+<text x="360" y="34" font-size="21" text-anchor="middle" fill="#111" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">LED de 3 cores com comum no negativo</text>
+<text x="360" y="58" font-size="14" text-anchor="middle" fill="#555" font-family="Segoe UI, Helvetica, Arial, sans-serif">A perna mais comprida é a comum. Confira no seu: a ordem das outras pode mudar.</text>
+<g transform="translate(0,18)">
+<path d="M300 170 V120 A60 60 0 0 1 420 120 V170 Z" fill="#eef1f6" stroke="#8d96a8" stroke-width="3"/>
+<rect x="290" y="170" width="140" height="14" rx="3" fill="#dfe3ea" stroke="#8d96a8" stroke-width="2"/>
+<polyline points="315,184 315,284 150,335" fill="none" stroke="#d32f2f" stroke-width="5"/>
+<text x="150" y="360" font-size="16" text-anchor="middle" fill="#d32f2f" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">vermelho</text>
+<text x="150" y="382" font-size="13" text-anchor="middle" fill="#555" font-family="Segoe UI, Helvetica, Arial, sans-serif">pino vermelho</text>
+<polyline points="345,184 345,324 285,335" fill="none" stroke="#111111" stroke-width="5"/>
+<text x="285" y="360" font-size="16" text-anchor="middle" fill="#111111" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">comum</text>
+<text x="285" y="382" font-size="13" text-anchor="middle" fill="#555" font-family="Segoe UI, Helvetica, Arial, sans-serif">G / GND</text>
+<polyline points="375,184 375,296 435,335" fill="none" stroke="#2e7d32" stroke-width="5"/>
+<text x="435" y="360" font-size="16" text-anchor="middle" fill="#2e7d32" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">verde</text>
+<text x="435" y="382" font-size="13" text-anchor="middle" fill="#555" font-family="Segoe UI, Helvetica, Arial, sans-serif">pino verde</text>
+<polyline points="405,184 405,276 570,335" fill="none" stroke="#1565c0" stroke-width="5"/>
+<text x="570" y="360" font-size="16" text-anchor="middle" fill="#1565c0" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">azul</text>
+<text x="570" y="382" font-size="13" text-anchor="middle" fill="#555" font-family="Segoe UI, Helvetica, Arial, sans-serif">pino azul</text>
+</g>
+</svg>
